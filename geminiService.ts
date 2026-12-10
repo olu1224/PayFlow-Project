@@ -135,10 +135,26 @@ export const createAIChat = (country: Country | string) => {
   };
 };
 
-export async function findNearbyBanksOrAgents(location: { lat: number; lng: number }, query: string) {
+export interface VerifiedNearbyPlaceSummaryInput {
+  name: string;
+  address?: string;
+  rating?: number;
+  userRatingCount?: number;
+  status?: string;
+  mapsUri?: string;
+}
+
+export async function findNearbyBanksOrAgents(
+  location: { lat: number; lng: number },
+  query: string,
+  country?: Country | string,
+  verifiedPlaces?: VerifiedNearbyPlaceSummaryInput[]
+) {
   return postJson<{ text: string; grounding: any[] }>('/api/gemini/nearby', {
     location,
     query,
+    country,
+    verifiedPlaces,
   });
 }
 

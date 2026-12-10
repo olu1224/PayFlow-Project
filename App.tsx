@@ -107,6 +107,13 @@ const App: React.FC = () => {
   const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = useState(false);
   const [isConciergeOpen, setIsConciergeOpen] = useState(false);
   const [conciergeContext, setConciergeContext] = useState<ConciergeContext | null>(null);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   const activeCountry: Country = user?.country || 'Nigeria';
   const theme = getCorridorTheme(activeCountry);
@@ -589,6 +596,22 @@ const App: React.FC = () => {
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[#FAF8F4] text-slate-900 overflow-x-clip relative">
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       {/* Corridor Flag-Matched Ambient Glow Top */}
       <div className={`pointer-events-none fixed inset-x-0 top-0 h-80 bg-gradient-to-b ${theme.ambientGlow} z-0 transition-colors duration-500`} />
 

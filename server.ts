@@ -120,10 +120,10 @@ async function startServer() {
     }
   });
 
-  // Nearby Banks & Cash Agents (Google Maps Grounding)
+  // Nearby Banks & Cash Agents (Area Summary & Grounding)
   app.post('/api/gemini/nearby', async (req, res) => {
     try {
-      const { location, query } = req.body ?? {};
+      const { location, query, country, verifiedPlaces } = req.body ?? {};
       const lat = Number(location?.lat);
       const lng = Number(location?.lng);
       if (
@@ -141,7 +141,18 @@ async function startServer() {
         return;
       }
 
-      const result = await runFindNearbyBanksOrAgents({ lat, lng }, query.trim());
+      const safePlaces = Array.isArray(verifiedPlaces)
+        ? verifiedPlaces
+            .slice(0, 15)
+            .filter((p) => p && typeof p.name === 'string' && p.name.trim().length > 0)
+        : undefined;
+
+      const result = await runFindNearbyBanksOrAgents(
+        { lat, lng },
+        query.trim(),
+        country,
+        safePlaces
+      );
       res.json(result);
     } catch (err) {
       const { status, message } = extractErrorStatus(err);

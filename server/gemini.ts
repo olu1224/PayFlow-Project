@@ -199,27 +199,126 @@ export async function runChatMessageStream(countryInput: unknown, history: ChatT
   });
 }
 
-export async function runFindNearbyBanksOrAgents(location: { lat: number; lng: number }, query: string) {
-  getApiKey();
-  const response = await getAi().models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: `Find ${query} near these coordinates on the Zynctra network: ${location.lat}, ${location.lng}`,
-    config: {
-      tools: [{ googleMaps: {} }],
-      toolConfig: {
-        retrievalConfig: {
-          latLng: {
-            latitude: location.lat,
-            longitude: location.lng,
+export interface VerifiedPlaceInput {
+  name: string;
+  address?: string;
+  rating?: number;
+  userRatingCount?: number;
+  status?: string;
+  mapsUri?: string;
+}
+
+export async function runFindNearbyBanksOrAgents(
+  location: { lat: number; lng: number },
+  query: string,
+  countryInput?: unknown,
+  verifiedPlaces?: VerifiedPlaceInput[]
+) {
+  const country = normalizeCountry(countryInput);
+  const lang = getLanguageCode(country);
+
+  // When verified live places from Google Maps Places API (New) are supplied,
+  // generate an Area Summary strictly grounded in those real Google Maps places
+  // (never inventing addresses, ratings, or coordinates).
+  if (Array.isArray(verifiedPlaces) && verifiedPlaces.length > 0) {
+    const safePlaces = verifiedPlaces.slice(0, 12).map((p) => ({
+      name: String(p.name || '').slice(0, 140),
+      address: p.address ? String(p.address).slice(0, 220) : undefined,
+      rating: typeof p.rating === 'number' && Number.isFinite(p.rating) ? p.rating : undefined,
+      userRatingCount:
+        typeof p.userRatingCount === 'number' && Number.isFinite(p.userRatingCount)
+          ? p.userRatingCount
+          : undefined,
+      status: p.status ? String(p.status).slice(0, 40) : undefined,
+    }));
+
+    const prompt = `You are Zynctra Pro's regional financial concierge for ${country}.
+The user searched near (${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}) for: "${query}".
+Here are the ONLY verified live Google Maps locations returned for this search:
+${JSON.stringify(safePlaces)}
+
+Write a concise, helpful 3-4 sentence Area Summary highlighting the best-rated or most accessible options strictly from the list above, plus one practical tip for safe branch/ATM or cash-agent visits.
+RULES:
+- ONLY reference places present in the JSON list above. Never invent new place names, addresses, hours, or ratings.
+- RESPONSE LANGUAGE: ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.
+- Keep formatting clean plain text (no markdown tables or code fences).`;
+
+    const response = await getAi().models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+    });
+
+    return {
+      text: (response.text ?? '').trim(),
+      grounding: verifiedPlaces
+        .filter((p) => p.mapsUri)
+        .map((p) => ({
+          maps: {
+            title: p.name,
+            uri: p.mapsUri,
+          },
+        })),
+    };
+  }
+
+  // Fallback path when called directly without pre-fetched Places API results:
+  // attempt Google Maps grounding first, falling back to Google Search grounding
+  // if the Maps grounding tool hits free-tier quota limits.
+  try {
+    const response = await getAi().models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Find ${query} near these coordinates on the Zynctra network: ${location.lat}, ${location.lng}. Respond in ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.`,
+      config: {
+        tools: [{ googleMaps: {} }],
+        toolConfig: {
+          retrievalConfig: {
+            latLng: {
+              latitude: location.lat,
+              longitude: location.lng,
+            },
           },
         },
       },
-    },
-  });
+    });
 
-  const text = response.text ?? '';
-  const grounding = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  return { text, grounding };
+    const text = response.text ?? '';
+    const grounding = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    return { text, grounding };
+  } catch (mapsErr) {
+    const { status } = extractErrorStatus(mapsErr);
+    if (status !== 429 && status !== 403 && status !== 400) {
+      throw mapsErr;
+    }
+
+    const searchResponse = await getAi().models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `List verified nearby locations for "${query}" near latitude ${location.lat.toFixed(4)}, longitude ${location.lng.toFixed(4)} in ${country}. Provide a brief helpful summary in ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.`,
+      config: {
+        tools: [{ googleSearch: {} }],
+      },
+    });
+
+    const rawChunks = searchResponse.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+    const normalizedGrounding = rawChunks
+      .map((chunk: any) => {
+        if (chunk?.maps?.uri) return chunk;
+        if (chunk?.web?.uri) {
+          return {
+            maps: {
+              title: chunk.web.title || query,
+              uri: chunk.web.uri,
+            },
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    return {
+      text: (searchResponse.text ?? '').trim(),
+      grounding: normalizedGrounding,
+    };
+  }
 }
 
 export async function runGenerateImage(
