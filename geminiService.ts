@@ -1,187 +1,241 @@
+import type { Country } from './types';
 
-import { GoogleGenAI, Type, Modality } from "@google/genai";
-import { getLanguage } from "./localization";
-
-export async function generateImage(prompt: string, size: "1K" | "2K" | "4K" = "1K", aspectRatio: "1:1" | "16:9" | "9:16" | "4:3" | "3:4" = "1:1") {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const response = await ai.models.generateContent({
-    model: 'gemini-3-pro-image-preview',
-    contents: {
-      parts: [{ text: prompt }],
-    },
-    config: {
-      imageConfig: {
-        aspectRatio: aspectRatio,
-        imageSize: size
-      }
-    },
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   });
 
-  for (const candidate of response.candidates) {
-    for (const part of candidate.content.parts) {
-      if (part.inlineData) {
-        return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-      }
-    }
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      typeof payload?.error === 'string' && payload.error.trim()
+        ? payload.error
+        : `Request failed with status ${response.status}`;
+    throw new Error(message);
   }
-  throw new Error("No image data returned from Gemini");
+  return payload as T;
 }
 
-export async function generateVideo(prompt: string) {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  let operation = await ai.models.generateVideos({
-    model: 'veo-3.1-fast-generate-preview',
-    prompt: prompt,
-    config: {
-      numberOfVideos: 1,
-      resolution: '720p',
-      aspectRatio: '16:9'
-    }
+export async function generateImage(
+  prompt: string,
+  size: '1K' | '2K' | '4K' = '1K',
+  aspectRatio: '1:1' | '16:9' | '9:16' | '4:3' | '3:4' = '1:1'
+): Promise<string> {
+  const data = await postJson<{ imageUrl: string }>('/api/gemini/generate-image', {
+    prompt,
+    size,
+    aspectRatio,
   });
-  
-  while (!operation.done) {
-    await new Promise(resolve => setTimeout(resolve, 10000));
-    operation = await ai.operations.getVideosOperation({ operation: operation });
-  }
-
-  const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
-  const response = await fetch(`${downloadLink}&key=${process.env.API_KEY}`);
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  return data.imageUrl;
 }
 
-export async function editImage(imagePath: string, prompt: string) {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const [header, data] = imagePath.split(',');
-  const mimeType = header.split(':')[1].split(';')[0];
-
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-image',
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            data: data,
-            mimeType: mimeType,
-          },
-        },
-        {
-          text: prompt
-        },
-      ],
-    },
+export async function editImage(imagePath: string, prompt: string): Promise<string> {
+  const data = await postJson<{ imageUrl: string }>('/api/gemini/edit-image', {
+    imageDataUrl: imagePath,
+    prompt,
   });
-
-  for (const part of response.candidates[0].content.parts) {
-    if (part.inlineData) {
-      return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-    }
-  }
-  throw new Error("No image data returned from Gemini");
+  return data.imageUrl;
 }
 
 export async function analyzeCreditScore(transactions: any[], userProfile: any) {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const lang = getLanguage(userProfile.country);
-  const prompt = `Analyze this user's financial health for a loan application on the Zynctra Pro hub. 
-  Transactions: ${JSON.stringify(transactions)}
-  Profile: ${JSON.stringify(userProfile)}
-  
-  CRITICAL LOGIC:
-  1. If this is a first-time credit request (no "Loan Repayment" in history), the risk is inherently HIGH and the credit score should be between 300-500.
-  2. If they have consistent "Electricity", "Data", or "TV" bill payments on time, their score should be boosted.
-  3. If they have prior "Loan Repayment" transactions that are successful, their risk level should be LOW or MEDIUM and score should be 650-850.
-  
-  RESPONSE LANGUAGE: ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.
-  
-  Provide a JSON response with creditScore, riskLevel, keyObservations, improvementTips, and maxEligibleAmount.`;
-
-  const response = await ai.models.generateContent({
-    model: "gemini-3-flash-preview",
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          creditScore: { type: Type.NUMBER },
-          riskLevel: { type: Type.STRING },
-          keyObservations: { type: Type.ARRAY, items: { type: Type.STRING } },
-          improvementTips: { type: Type.ARRAY, items: { type: Type.STRING } },
-          maxEligibleAmount: { type: Type.NUMBER },
-        },
-        required: ["creditScore", "riskLevel", "keyObservations", "improvementTips", "maxEligibleAmount"]
-      }
-    }
+  return postJson<{
+    creditScore: number;
+    riskLevel: string;
+    keyObservations: string[];
+    improvementTips: string[];
+    maxEligibleAmount: number;
+  }>('/api/gemini/credit-score', {
+    transactions,
+    userProfile,
   });
-
-  return JSON.parse(response.text);
 }
 
-export async function generateBudgetStrategy(goals: any[], balance: number, currency: string, country: any) {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const lang = getLanguage(country);
-  const prompt = `Create a financial saving strategy for a user in ${currency} on the Zynctra hub.
-  Goals: ${JSON.stringify(goals)}
-  Current Balance: ${balance} ${currency}
-  RESPONSE LANGUAGE: ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.
-  Suggest 3 specific actionable steps.`;
-
-  const response = await ai.models.generateContent({
-    model: "gemini-3-flash-preview",
-    contents: prompt,
+export async function generateBudgetStrategy(
+  goals: any[],
+  balance: number,
+  currency: string,
+  country: Country | string
+): Promise<string> {
+  const data = await postJson<{ text: string }>('/api/gemini/budget-strategy', {
+    goals,
+    balance,
+    currency,
+    country,
   });
-
-  return response.text;
+  return data.text;
 }
 
-export const createAIChat = (country: any) => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const lang = getLanguage(country);
-  return ai.chats.create({
-    model: 'gemini-3-pro-preview',
-    config: {
-      systemInstruction: `You are Zynctra AI, an elite financial infrastructure assistant for users in Nigeria, Ghana, and Senegal. You help users command their money, pool transactions for lower fees, and manage crypto assets. ALWAYS RESPOND IN ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.`,
+export const createAIChat = (country: Country | string) => {
+  const history: { role: 'user' | 'model'; text: string }[] = [];
+
+  return {
+    sendMessage: async ({ message }: { message: string }) => {
+      const data = await postJson<{ text: string }>('/api/gemini/chat', {
+        country,
+        history,
+        message,
+      });
+      history.push({ role: 'user', text: message });
+      history.push({ role: 'model', text: data.text });
+      return { text: data.text };
     },
-  });
-};
+    sendMessageStream: async ({ message }: { message: string }) => {
+      const response = await fetch('/api/gemini/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ country, history, message }),
+      });
 
-export async function findNearbyBanksOrAgents(location: { lat: number, lng: number }, query: string) {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: `Find ${query} near these coordinates on the Zynctra network: ${location.lat}, ${location.lng}`,
-    config: {
-      tools: [{ googleMaps: {} }],
-      toolConfig: {
-        retrievalConfig: {
-          latLng: {
-            latitude: location.lat,
-            longitude: location.lng
+      if (!response.ok || !response.body) {
+        const errPayload = await response.json().catch(() => ({}));
+        throw new Error(errPayload?.error || `Stream failed with status ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      async function* streamGenerator() {
+        let buffer = '';
+        let fullText = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+
+          for (const event of events) {
+            const line = event.trim();
+            if (!line.startsWith('data:')) continue;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr) continue;
+            const parsed = JSON.parse(jsonStr);
+            if (parsed.error) {
+              throw new Error(parsed.error);
+            }
+            if (parsed.text) {
+              fullText += parsed.text;
+              yield { text: parsed.text as string };
+            }
           }
         }
+
+        if (fullText) {
+          history.push({ role: 'user', text: message });
+          history.push({ role: 'model', text: fullText });
+        }
       }
+
+      return streamGenerator();
     },
+  };
+};
+
+export async function findNearbyBanksOrAgents(location: { lat: number; lng: number }, query: string) {
+  return postJson<{ text: string; grounding: any[] }>('/api/gemini/nearby', {
+    location,
+    query,
   });
-  
-  const text = response.text;
-  const grounding = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
-  return { text, grounding };
 }
 
-export const connectLiveAssistant = (callbacks: any, country: any) => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-  const lang = getLanguage(country);
-  return ai.live.connect({
-    /* Update: Changed model to gemini-2.5-flash-native-audio-preview-12-2025 as per current guidelines */
-    model: 'gemini-2.5-flash-native-audio-preview-12-2025',
-    callbacks,
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } },
+export interface LiveSessionHandle {
+  sendRealtimeInput: (payload: {
+    audio?: { data: string; mimeType: string };
+    media?: { data: string; mimeType: string };
+  }) => void;
+  close: () => void;
+}
+
+export const connectLiveAssistant = (
+  callbacks: {
+    onopen?: () => void;
+    onmessage?: (message: any) => void;
+    onerror?: (err: any) => void;
+    onclose?: () => void;
+  },
+  country: Country | string
+): Promise<LiveSessionHandle> => {
+  return new Promise((resolve, reject) => {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/api/live?country=${encodeURIComponent(String(country || 'Nigeria'))}`;
+    const ws = new WebSocket(wsUrl);
+    let settled = false;
+
+    const handle: LiveSessionHandle = {
+      sendRealtimeInput: (payload) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        const audioData = payload.audio?.data || payload.media?.data;
+        if (audioData) {
+          ws.send(JSON.stringify({ audio: audioData }));
+        }
       },
-      systemInstruction: `You are a helpful voice assistant for Zynctra Pro. ALWAYS SPEAK IN ${lang === 'fr' ? 'FRENCH' : 'ENGLISH'}.`,
-    },
+      close: () => {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
+      },
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'ready') {
+          if (!settled) {
+            settled = true;
+            callbacks.onopen?.();
+            resolve(handle);
+          }
+          return;
+        }
+        if (msg.error) {
+          const err = new Error(msg.error);
+          callbacks.onerror?.(err);
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+          return;
+        }
+        if (msg.audio) {
+          callbacks.onmessage?.({
+            audio: msg.audio,
+            serverContent: {
+              modelTurn: {
+                parts: [{ inlineData: { data: msg.audio } }],
+              },
+            },
+          });
+          return;
+        }
+        if (msg.interrupted) {
+          callbacks.onmessage?.({
+            interrupted: true,
+            serverContent: { interrupted: true },
+          });
+        }
+      } catch (err) {
+        callbacks.onerror?.(err);
+      }
+    };
+
+    ws.onerror = (err) => {
+      callbacks.onerror?.(err);
+      if (!settled) {
+        settled = true;
+        reject(new Error('Voice connection error'));
+      }
+    };
+
+    ws.onclose = () => {
+      callbacks.onclose?.();
+      if (!settled) {
+        settled = true;
+        reject(new Error('Voice connection closed before ready'));
+      }
+    };
   });
 };

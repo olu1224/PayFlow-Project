@@ -1,68 +1,97 @@
-
 import React from 'react';
+import { Country } from '../types';
+import { getCorridorTheme, pickLang } from '../corridorTheme';
 
-const Logo: React.FC<{ size?: 'sm' | 'md' | 'lg' }> = ({ size = 'md' }) => {
+const Logo: React.FC<{ size?: 'sm' | 'md' | 'lg'; light?: boolean; country?: Country }> = ({
+  size = 'md',
+  light = false,
+  country = 'Nigeria' as Country,
+}) => {
+  const theme = getCorridorTheme(country);
+
   const containerSizes = {
-    sm: 'gap-3',
-    md: 'gap-4',
-    lg: 'gap-5'
+    sm: 'gap-2.5',
+    md: 'gap-3.5',
+    lg: 'gap-4',
   };
 
   const markSizes = {
-    sm: 'w-10 h-10 rounded-xl',
-    md: 'w-16 h-16 rounded-[1.6rem]',
-    lg: 'w-24 h-24 rounded-[2.2rem]'
+    sm: 'w-9 h-9 rounded-xl',
+    md: 'w-12 h-12 rounded-2xl',
+    lg: 'w-16 h-16 rounded-2xl',
   };
 
   const textSizes = {
-    sm: 'text-2xl',
-    md: 'text-5xl',
-    lg: 'text-7xl'
+    sm: 'text-xl',
+    md: 'text-2xl md:text-3xl',
+    lg: 'text-4xl',
   };
 
   const subTextSizes = {
-    sm: 'text-[8px]',
+    sm: 'text-[10px]',
     md: 'text-[11px]',
-    lg: 'text-[13px]'
+    lg: 'text-xs',
   };
 
   return (
     <div className={`flex items-center ${containerSizes[size]} group cursor-pointer select-none`}>
-      {/* The Rounded Square Gradient Box from Image */}
-      <div className={`${markSizes[size]} bg-slate-950 flex items-center justify-center shadow-[0_20px_50px_-10px_rgba(79,70,229,0.5)] group-hover:shadow-[0_25px_60px_-5px_rgba(34,211,238,0.6)] group-hover:-translate-y-1 transition-all duration-700 relative overflow-hidden ring-1 ring-white/20`}>
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-500 opacity-100 animate-gradient-slow"></div>
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.4),transparent)]"></div>
-        
-        {/* Geometric "Z" Logo from Reference Image */}
-        <svg width="55%" height="55%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="relative z-10 drop-shadow-2xl">
-          <path d="M4 4.5H20L4 19.5H20" stroke="white" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
+      <div
+        className={`${markSizes[size]} bg-gradient-to-br ${theme.logoMarkGradient} flex items-center justify-center shadow-md group-hover:-translate-y-0.5 transition-all duration-300 relative overflow-hidden ring-1 ${theme.logoRing} shrink-0`}
+      >
+        <div
+          className="absolute inset-x-0 bottom-0 h-1"
+          style={{ background: theme.topStripeGradient }}
+          aria-hidden="true"
+        />
+        <svg
+          width="56%"
+          height="56%"
+          viewBox="0 0 24 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="relative z-10"
+        >
+          <path
+            d="M4.5 5H19.5L4.5 19H19.5"
+            stroke="#FFFFFF"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="19.5" cy="5" r="2.1" fill={theme.logoDotColor} />
         </svg>
       </div>
 
       <div className="flex flex-col">
-        <h1 className={`${textSizes[size]} font-[1000] tracking-[-0.05em] text-slate-900 leading-none flex items-center`}>
-          Zynctra<span className="text-indigo-600 ml-1">Pro</span>
-        </h1>
-        <div className="flex items-center gap-3 mt-1.5">
-           <span className={`${subTextSizes[size]} font-black text-slate-400 tracking-[0.4em] uppercase opacity-80`}>Pan-African Grid</span>
-           <div className="flex gap-1.5">
-              <span className="w-1 h-1 md:w-1.5 md:h-1.5 rounded-full bg-indigo-500"></span>
-              <span className="w-1 h-1 md:w-1.5 md:h-1.5 rounded-full bg-emerald-500"></span>
-              <span className="w-1 h-1 md:w-1.5 md:h-1.5 rounded-full bg-amber-500"></span>
-           </div>
+        <span
+          className={`${textSizes[size]} font-display font-bold tracking-tight leading-none flex items-baseline whitespace-nowrap ${
+            light ? 'text-white' : 'text-slate-900'
+          }`}
+        >
+          Zynctra
+          <span
+            className={`${
+              light ? 'text-amber-300' : theme.logoProText
+            } ml-1 font-sans font-extrabold text-[0.75em]`}
+          >
+            Pro
+          </span>
+        </span>
+        <div className="flex items-center gap-2 mt-1">
+          <span
+            className={`${subTextSizes[size]} font-medium tracking-wide whitespace-nowrap ${
+              light ? 'text-white/75' : 'text-slate-500'
+            }`}
+          >
+            {pickLang(country, 'Pan-African Private Grid', 'Réseau Privé Panafricain')}
+          </span>
+          <span className="flex items-center gap-0.5 rounded-full overflow-hidden ring-1 ring-black/10" aria-hidden="true">
+            <span className="w-2 h-1.5" style={{ backgroundColor: theme.flagColors[0] }} />
+            <span className="w-2 h-1.5" style={{ backgroundColor: theme.flagColors[1] }} />
+            <span className="w-2 h-1.5" style={{ backgroundColor: theme.flagColors[2] }} />
+          </span>
         </div>
       </div>
-      <style>{`
-        @keyframes gradient-slow {
-          0% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-          100% { background-position: 0% 50%; }
-        }
-        .animate-gradient-slow {
-          background-size: 200% 200%;
-          animation: gradient-slow 8s infinite ease-in-out;
-        }
-      `}</style>
     </div>
   );
 };

@@ -1,13 +1,18 @@
-
 import React, { useState, useEffect, useRef } from 'react';
+import { Country } from '../types';
+import { getCorridorTheme, isFrench } from '../corridorTheme';
 
 interface ScanPayModalProps {
   isOpen: boolean;
   onClose: () => void;
   onComplete: (amount: number, merchant: string) => void;
+  country?: Country;
 }
 
-const ScanPayModal: React.FC<ScanPayModalProps> = ({ isOpen, onClose, onComplete }) => {
+const ScanPayModal: React.FC<ScanPayModalProps> = ({ isOpen, onClose, onComplete, country = 'Nigeria' as Country }) => {
+  const theme = getCorridorTheme(country);
+  const fr = isFrench(country);
+
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [isScanning, setIsScanning] = useState(true);
   const [status, setStatus] = useState<'idle' | 'detecting' | 'parsing'>('idle');
@@ -30,7 +35,7 @@ const ScanPayModal: React.FC<ScanPayModalProps> = ({ isOpen, onClose, onComplete
         videoRef.current.srcObject = stream;
         setHasPermission(true);
       }
-    } catch (err) {
+    } catch {
       setHasPermission(false);
     }
   };
@@ -49,38 +54,49 @@ const ScanPayModal: React.FC<ScanPayModalProps> = ({ isOpen, onClose, onComplete
     await new Promise(r => setTimeout(r, 800));
 
     setIsScanning(false);
-    
+
     if (isDemo) {
-      // Simulate scanning the specific Demo QR
-      setScannedMerchant('Zynctra Demo Node (Alpha)');
+      setScannedMerchant(fr ? 'Marchand Démo Zynctra (Dakar)' : 'Zynctra Demo Node (Alpha)');
       setAmount('25000');
     } else {
-      const merchants = ['PayFlow Merchant #402', 'Lagos Grid Terminal', 'Accra Central Hub', 'Dakar Retail Node'];
+      const merchants = fr
+        ? ['Marchand Zynctra #402', 'Terminal Plateau Dakar', 'Boutique Almadies Express', 'Station Liberté 6']
+        : ['PayFlow Merchant #402', 'Lagos Grid Terminal', 'Accra Central Hub', 'Dakar Retail Node'];
       setScannedMerchant(merchants[Math.floor(Math.random() * merchants.length)]);
       setAmount('');
     }
-    
+
     setStatus('idle');
   };
 
   const handlePay = () => {
     if (!amount || parseFloat(amount) <= 0) return;
-    onComplete(parseFloat(amount), scannedMerchant || 'PayFlow Store');
+    onComplete(parseFloat(amount), scannedMerchant || (fr ? 'Marchand Zynctra' : 'PayFlow Store'));
     onClose();
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-xl animate-in fade-in duration-300">
-      <div className="bg-white w-full max-w-lg rounded-[3.5rem] overflow-hidden shadow-2xl flex flex-col h-[85dvh] border border-white/10">
-        <div className="p-8 pb-4 flex justify-between items-center shrink-0">
+    <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-xl animate-in fade-in duration-300">
+      <div className="bg-white w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl flex flex-col h-[85dvh] border border-[#EAE4D8]">
+        <div className="h-1.5 w-full shrink-0" style={{ background: theme.topStripeGradient }} />
+        <div className="px-7 py-5 flex justify-between items-center shrink-0">
           <div>
-            <h2 className="text-2xl font-[1000] text-slate-900 tracking-tighter">Scan to Pay</h2>
-            <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest mt-1">Authorized PayFlow Terminal</p>
+            <h2 className="font-display text-2xl font-bold text-slate-900">
+              {fr ? 'Scanner & Payer' : 'Scan to Pay'}
+            </h2>
+            <p className={`text-xs font-semibold ${theme.primaryText} mt-0.5`}>
+              {fr ? 'Terminal Agréé Zynctra' : 'Authorized Zynctra Terminal'}
+            </p>
           </div>
-          <button onClick={onClose} className="p-3 bg-slate-50 text-slate-400 hover:text-slate-900 rounded-2xl transition-all">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          <button
+            onClick={onClose}
+            className="p-2.5 bg-[#FAF8F4] text-slate-400 hover:text-slate-900 rounded-xl transition-all"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
@@ -89,67 +105,95 @@ const ScanPayModal: React.FC<ScanPayModalProps> = ({ isOpen, onClose, onComplete
             <>
               <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover grayscale brightness-75" />
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className={`w-64 h-64 border-4 transition-all duration-500 rounded-[3rem] relative shadow-[0_0_100px_rgba(99,102,241,0.4)] ${status !== 'idle' ? 'border-emerald-400 scale-105' : 'border-indigo-500'}`}>
-                  <div className="absolute inset-0 border-2 border-white/10 rounded-[2.8rem] animate-pulse"></div>
-                  <div className={`absolute top-1/2 left-0 right-0 h-0.5 shadow-[0_0_15px_#6366f1] animate-scan-line ${status !== 'idle' ? 'bg-emerald-400' : 'bg-indigo-500'}`}></div>
+                <div
+                  className={`w-64 h-64 border-4 transition-all duration-500 rounded-3xl relative ${
+                    status !== 'idle' ? 'border-emerald-400 scale-105' : 'border-white/70'
+                  }`}
+                >
+                  <div className="absolute inset-0 border-2 border-white/15 rounded-3xl animate-pulse" />
+                  <div
+                    className={`absolute top-1/2 left-0 right-0 h-0.5 animate-scan-line ${
+                      status !== 'idle' ? 'bg-emerald-400' : 'bg-amber-300'
+                    }`}
+                  />
                 </div>
               </div>
-              <div className="absolute bottom-10 left-0 right-0 px-10 flex flex-col gap-3 text-center">
-                <p className="text-white font-black text-[10px] uppercase tracking-[0.3em] animate-pulse mb-2">
-                  {status === 'detecting' ? 'Analyzing Protocol...' : status === 'parsing' ? 'Extracting Identity...' : 'Align QR within Grid'}
+              <div className="absolute bottom-8 left-0 right-0 px-8 flex flex-col gap-3 text-center">
+                <p className="text-white font-bold text-xs tracking-wide animate-pulse mb-1">
+                  {status === 'detecting'
+                    ? fr
+                      ? 'Analyse du QR Code...'
+                      : 'Analyzing Protocol...'
+                    : status === 'parsing'
+                    ? fr
+                      ? 'Vérification du marchand...'
+                      : 'Extracting Identity...'
+                    : hasPermission === false
+                    ? fr
+                      ? 'Caméra indisponible — utilisez un scan de démonstration'
+                      : 'Camera unavailable — use a quick demo scan below'
+                    : fr
+                    ? 'Placez le QR Code dans le cadre'
+                    : 'Align QR within Grid'}
                 </p>
                 <div className="grid grid-cols-2 gap-3">
-                  <button 
-                    onClick={() => simulateScan(false)} 
+                  <button
+                    onClick={() => simulateScan(false)}
                     disabled={status !== 'idle'}
-                    className="bg-white/10 backdrop-blur-md text-white px-6 py-4 rounded-2xl font-black text-[9px] uppercase tracking-widest hover:bg-white/20 transition-all disabled:opacity-50 border border-white/10"
+                    className="bg-white/15 backdrop-blur-md text-white px-5 py-3.5 rounded-xl font-bold text-xs hover:bg-white/25 transition-all disabled:opacity-50 border border-white/15"
                   >
-                    Random Scan
+                    {fr ? 'Scan Aléatoire' : 'Random Scan'}
                   </button>
-                  <button 
-                    onClick={() => simulateScan(true)} 
+                  <button
+                    onClick={() => simulateScan(true)}
                     disabled={status !== 'idle'}
-                    className="bg-indigo-600 text-white px-6 py-4 rounded-2xl font-black text-[9px] uppercase tracking-widest hover:bg-indigo-700 transition-all disabled:opacity-50 shadow-2xl"
+                    className={`${theme.primaryBg} ${theme.primaryHover} text-white px-5 py-3.5 rounded-xl font-bold text-xs transition-all disabled:opacity-50 shadow-xl`}
                   >
-                    Scan Demo QR
+                    {fr ? 'Scanner QR Démo' : 'Scan Demo QR'}
                   </button>
                 </div>
               </div>
             </>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center p-10 bg-slate-50 animate-in zoom-in-95">
-               <div className="w-24 h-24 bg-white text-indigo-600 rounded-[2.2rem] shadow-xl border border-slate-100 flex items-center justify-center mb-8 relative">
-                 <div className="absolute inset-0 bg-indigo-500/5 rounded-[2.2rem] animate-pulse"></div>
-                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-               </div>
-               <h3 className="text-3xl font-[1000] text-slate-900 tracking-tighter text-center px-4">{scannedMerchant}</h3>
-               <p className="text-indigo-600 font-black uppercase tracking-[0.3em] text-[10px] mt-2">Verified Settle Node</p>
-               
-               <div className="w-full mt-10 space-y-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Settlement Value</label>
-                    <input 
-                      autoFocus
-                      type="number" 
-                      className="w-full bg-white border-2 border-slate-100 rounded-[2rem] px-8 py-6 font-[1000] text-4xl text-slate-900 focus:border-indigo-600 outline-none transition-all text-center tracking-tighter shadow-inner"
-                      placeholder="0.00"
-                      value={amount}
-                      onChange={e => setAmount(e.target.value)}
-                    />
-                  </div>
-                  <button 
-                    onClick={handlePay}
-                    className="w-full bg-slate-900 text-white py-6 rounded-[2rem] font-[1000] text-xs uppercase tracking-[0.3em] shadow-2xl hover:bg-indigo-600 active:scale-95 transition-all mt-4"
-                  >
-                    Authorize Payout
-                  </button>
-                  <button 
-                    onClick={() => setIsScanning(true)} 
-                    className="w-full text-slate-400 font-black text-[10px] uppercase tracking-widest pt-4"
-                  >
-                    Rescan Grid
-                  </button>
-               </div>
+            <div className="h-full flex flex-col items-center justify-center p-8 bg-[#FAF8F4] animate-in zoom-in-95">
+              <div className={`w-20 h-20 bg-white ${theme.primaryText} rounded-3xl shadow-md border border-[#EAE4D8] flex items-center justify-center mb-6 relative`}>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                </svg>
+              </div>
+              <h3 className="font-display text-2xl font-bold text-slate-900 text-center px-4">{scannedMerchant}</h3>
+              <p className={`${theme.primaryText} font-semibold text-xs mt-1`}>
+                {fr ? 'Marchand Vérifié Zynctra' : 'Verified Settle Node'}
+              </p>
+
+              <div className="w-full mt-8 space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-600 ml-1">
+                    {fr ? `Montant à Régler (${theme.symbol})` : `Settlement Value (${theme.symbol})`}
+                  </label>
+                  <input
+                    autoFocus
+                    type="number"
+                    className={`w-full bg-white border-2 border-[#EAE4D8] rounded-2xl px-6 py-5 font-mono-num font-bold text-3xl text-slate-900 ${theme.ringFocus} outline-none transition-all text-center shadow-inner`}
+                    placeholder="0.00"
+                    value={amount}
+                    onChange={e => setAmount(e.target.value)}
+                  />
+                </div>
+                <button
+                  onClick={handlePay}
+                  className={`w-full ${theme.primaryBg} ${theme.primaryHover} text-white py-4 rounded-2xl font-bold text-sm shadow-lg active:scale-[0.98] transition-all mt-2`}
+                >
+                  {fr ? 'Autoriser le Paiement' : 'Authorize Payout'}
+                </button>
+                <button
+                  onClick={() => setIsScanning(true)}
+                  className="w-full text-slate-500 hover:text-slate-900 font-semibold text-xs pt-2"
+                >
+                  {fr ? 'Scanner à nouveau' : 'Rescan Grid'}
+                </button>
+              </div>
             </div>
           )}
         </div>

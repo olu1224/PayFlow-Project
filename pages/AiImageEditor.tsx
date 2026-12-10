@@ -8,6 +8,7 @@ const AiImageEditor: React.FC<{ user: User }> = ({ user }) => {
   const [editedImage, setEditedImage] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -17,6 +18,7 @@ const AiImageEditor: React.FC<{ user: User }> = ({ user }) => {
       reader.onloadend = () => {
         setOriginalImage(reader.result as string);
         setEditedImage(null);
+        setErrorMessage(null);
       };
       reader.readAsDataURL(file);
     }
@@ -25,12 +27,13 @@ const AiImageEditor: React.FC<{ user: User }> = ({ user }) => {
   const handleEdit = async () => {
     if (!originalImage || !prompt) return;
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const result = await editImage(originalImage, prompt);
       setEditedImage(result);
-    } catch (error) {
-      console.error("Failed to edit image:", error);
-      alert("Something went wrong editing your image. Please try a different prompt.");
+    } catch (error: any) {
+      console.error('Failed to edit image:', error);
+      setErrorMessage(error?.message || 'Something went wrong editing your image. Please try a different prompt.');
     } finally {
       setIsLoading(false);
     }
@@ -91,6 +94,11 @@ const AiImageEditor: React.FC<{ user: User }> = ({ user }) => {
                  value={prompt}
                  onChange={e => setPrompt(e.target.value)}
                ></textarea>
+               {errorMessage && (
+                 <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-4 py-3 rounded-xl">
+                   {errorMessage}
+                 </p>
+               )}
                <button 
                  onClick={handleEdit}
                  disabled={isLoading || !prompt.trim()}

@@ -1,7 +1,8 @@
-
 import React, { useState } from 'react';
 import { User, BudgetGoal } from '../types';
 import { generateBudgetStrategy } from '../geminiService';
+import { ConciergeContext } from '../components/ConciergeDesk';
+import { getCorridorTheme, pickLang } from '../corridorTheme';
 
 interface BudgetPageProps {
   user: User;
@@ -10,359 +11,677 @@ interface BudgetPageProps {
   onUpdateGoal?: (goalId: string, amount: number) => void;
   onUpdateUserWealth?: (updates: Partial<User['wealth']>) => void;
   onNewTransaction: (amount: number, name: string, category: string) => void;
+  onOpenConcierge?: (ctx?: ConciergeContext) => void;
+  onNotify?: (msg: string, tone?: 'success' | 'info' | 'warning') => void;
 }
 
-const FINTECH_PARTNERS: Record<string, { name: string, logo: string, desc: string, type: 'savings' | 'investment' }[]> = {
-  'Nigeria': [
-    { name: 'PiggyVest', logo: '🐷', desc: 'Best for Safelock & Flex savings', type: 'savings' },
-    { name: 'Cowrywise', logo: '🐚', desc: 'Automated savings & Mutual funds', type: 'savings' },
-    { name: 'Bamboo', logo: '🎍', desc: 'Buy US Stocks & Dollar assets', type: 'investment' },
-    { name: 'FairMoney', logo: '⚖️', desc: 'High interest & instant loans', type: 'savings' }
+const FINTECH_PARTNERS: Record<string, { name: string; monogram: string; accent: string; desc: string; type: 'savings' | 'investment' }[]> = {
+  Nigeria: [
+    { name: 'PiggyVest', monogram: 'PV', accent: 'bg-blue-100 text-blue-800', desc: 'Safelock & Flex Naira savings', type: 'savings' },
+    { name: 'Cowrywise', monogram: 'CW', accent: 'bg-indigo-100 text-indigo-800', desc: 'Automated mutual funds & plans', type: 'savings' },
+    { name: 'Bamboo', monogram: 'BB', accent: 'bg-emerald-100 text-emerald-800', desc: 'US equities & dollar assets', type: 'investment' },
+    { name: 'FairMoney', monogram: 'FM', accent: 'bg-teal-100 text-teal-800', desc: 'High-yield savings & credit', type: 'savings' },
   ],
-  'Ghana': [
-    { name: 'Zeepay', logo: '⚡', desc: 'Mobile money & remittances', type: 'savings' },
-    { name: 'Hubtel', logo: '📱', desc: 'Everyday payments & savings', type: 'savings' }
+  Ghana: [
+    { name: 'Zeepay', monogram: 'ZP', accent: 'bg-amber-100 text-amber-800', desc: 'Mobile money & remittances', type: 'savings' },
+    { name: 'Hubtel', monogram: 'HB', accent: 'bg-emerald-100 text-emerald-800', desc: 'Everyday payments & savings', type: 'savings' },
   ],
-  'Senegal': [
-    { name: 'Wave', logo: '🌊', desc: 'Low cost mobile payments', type: 'savings' },
-    { name: 'Orange Money', logo: '🍊', desc: 'Regional standard wallet', type: 'savings' }
-  ]
+  Senegal: [
+    { name: 'Wave', monogram: 'WV', accent: 'bg-sky-100 text-sky-800', desc: 'Paiements mobiles à frais réduits', type: 'savings' },
+    { name: 'Orange Money', monogram: 'OM', accent: 'bg-orange-100 text-orange-800', desc: 'Portefeuille mobile régional', type: 'savings' },
+    { name: 'Free Money', monogram: 'FM', accent: 'bg-rose-100 text-rose-800', desc: 'Épargne et transferts rapides', type: 'savings' },
+  ],
 };
 
-const BudgetPage: React.FC<BudgetPageProps> = ({ user, goals, onAddGoal, onUpdateGoal, onNewTransaction, onUpdateUserWealth }) => {
+const GOAL_COLORS = [
+  { label: 'Emerald', cls: 'bg-emerald-600' },
+  { label: 'Sapphire', cls: 'bg-blue-600' },
+  { label: 'Amber', cls: 'bg-amber-500' },
+  { label: 'Berry', cls: 'bg-rose-600' },
+  { label: 'Amethyst', cls: 'bg-violet-600' },
+];
+
+const BudgetPage: React.FC<BudgetPageProps> = ({
+  user,
+  goals,
+  onAddGoal,
+  onUpdateGoal,
+  onNewTransaction,
+  onUpdateUserWealth,
+  onOpenConcierge,
+  onNotify,
+}) => {
   const [loading, setLoading] = useState(false);
   const [strategy, setStrategy] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [connectingPlatform, setConnectingPlatform] = useState<string | null>(null);
-  const [newGoal, setNewGoal] = useState({ title: '', target: '', color: 'bg-purple-600' });
+  const [newGoal, setNewGoal] = useState({ title: '', target: '', color: 'bg-emerald-600' });
   const [activeTab, setActiveTab] = useState<'goals' | 'strategy' | 'wealth'>('wealth');
-  
-  // Local state synced with user.wealth
+
+  const theme = getCorridorTheme(user.country);
+  const fr = (en: string, frText: string) => pickLang(user.country, en, frText);
+  const corridorLabel = user.country === 'Senegal' ? theme.corridorName.fr : theme.corridorName.en;
+
   const wealth = user.wealth || {
     emergencyFund: { tier1: 50000, tier2: 0, target: 250000 },
     dollarFund: { balanceUsd: 0, investedNaira: 0 },
-    connectedPlatforms: []
+    connectedPlatforms: [],
   };
+
+  const currencySymbol = user.currency === 'NGN' ? '₦' : user.currency === 'GHS' ? 'GH₵' : 'CFA';
+  const partners = FINTECH_PARTNERS[user.country] || [];
 
   const getStrategy = async () => {
     setLoading(true);
+    setActiveTab('strategy');
     try {
       const res = await generateBudgetStrategy(goals, user.balance, user.currency, user.country);
       setStrategy(res);
-      setActiveTab('strategy');
     } catch (e) {
       console.error(e);
+      onNotify?.(
+        fr('Could not synthesize wealth plan right now. Please retry.', 'Impossible de générer votre plan patrimoine pour le moment. Veuillez réessayer.'),
+        'warning'
+      );
     } finally {
       setLoading(false);
     }
   };
 
   const handleAddGoal = () => {
-    if (!newGoal.title || !newGoal.target) return;
-    onAddGoal({ 
-      title: newGoal.title, 
-      target: parseFloat(newGoal.target), 
-      current: 0, 
-      color: newGoal.color 
+    if (!newGoal.title.trim() || !newGoal.target) return;
+    onAddGoal({
+      title: newGoal.title.trim(),
+      target: parseFloat(newGoal.target),
+      current: 0,
+      color: newGoal.color,
     });
     setShowAdd(false);
-    setNewGoal({ title: '', target: '', color: 'bg-purple-600' });
+    setNewGoal({ title: '', target: '', color: 'bg-emerald-600' });
   };
 
   const handleContributeToGoal = (goal: BudgetGoal, amt: number) => {
-    if (user.balance < amt) return alert("Insufficient funds in main wallet.");
+    if (user.balance < amt) {
+      onNotify?.(
+        fr('Insufficient funds in your main vault to fund this goal.', 'Solde insuffisant dans votre coffre principal pour alimenter cet objectif.'),
+        'warning'
+      );
+      return;
+    }
     if (onUpdateGoal) {
       onUpdateGoal(goal.id, amt);
-      onNewTransaction(-amt, `Saved for: ${goal.title}`, 'Savings');
+      onNewTransaction(-amt, fr(`Saved for: ${goal.title}`, `Épargne : ${goal.title}`), fr('Savings', 'Épargne'));
     }
   };
 
-  const partners = FINTECH_PARTNERS[user.country] || [];
-  const currencySymbol = user.currency === 'NGN' ? '₦' : user.currency === 'GHS' ? 'GH₵' : 'CFA';
-
   const handleMoveToEmergency = (amt: number, tier: 1 | 2) => {
-    if (user.balance < amt) return alert("Not enough money in your main wallet.");
+    if (user.balance < amt) {
+      onNotify?.(
+        fr('Insufficient vault balance for this safety-net transfer.', 'Solde insuffisant pour ce transfert vers votre fonds d’urgence.'),
+        'warning'
+      );
+      return;
+    }
     const updatedEF = { ...wealth.emergencyFund };
     if (tier === 1) updatedEF.tier1 += amt;
     else updatedEF.tier2 += amt;
-    
+
     if (onUpdateUserWealth) {
       onUpdateUserWealth({ emergencyFund: updatedEF });
-      onNewTransaction(-amt, `Transfer to Safety Net (Tier ${tier})`, 'Savings');
+      onNewTransaction(
+        -amt,
+        fr(`Transfer to Safety Net (Tier ${tier})`, `Transfert Fonds d’Urgence (Niveau ${tier})`),
+        fr('Savings', 'Épargne')
+      );
     }
   };
 
-  const handleDollarHedge = (nairaAmt: number) => {
-    if (user.balance < nairaAmt) return alert("Not enough money in your main wallet.");
-    const rate = 1600; // Mock rate
-    const usd = nairaAmt / rate;
-    const updatedDF = { 
+  const handleDollarHedge = (localAmt: number) => {
+    if (user.balance < localAmt) {
+      onNotify?.(
+        fr('Insufficient vault balance for this USD hedge conversion.', 'Solde insuffisant pour cette conversion en réserve USD.'),
+        'warning'
+      );
+      return;
+    }
+    const rate = user.currency === 'GHS' ? 15.4 : user.currency === 'XOF' ? 615 : 1600;
+    const usd = localAmt / rate;
+    const updatedDF = {
       balanceUsd: wealth.dollarFund.balanceUsd + usd,
-      investedNaira: wealth.dollarFund.investedNaira + nairaAmt
+      investedNaira: wealth.dollarFund.investedNaira + localAmt,
     };
-    
+
     if (onUpdateUserWealth) {
       onUpdateUserWealth({ dollarFund: updatedDF });
-      onNewTransaction(-nairaAmt, `Hedge: Dollar Fund Purchase`, 'Investment');
+      onNewTransaction(
+        -localAmt,
+        fr('Hedge: Dollar Fund Purchase', 'Protection : Achat Réserve USD'),
+        fr('Investment', 'Investissement')
+      );
     }
   };
 
   const handleConnectFintech = async (name: string) => {
     if (wealth.connectedPlatforms.includes(name)) return;
     setConnectingPlatform(name);
-    await new Promise(r => setTimeout(r, 2000));
+    await new Promise(r => setTimeout(r, 1200));
     if (onUpdateUserWealth) {
       onUpdateUserWealth({ connectedPlatforms: [...wealth.connectedPlatforms, name] });
+      onNotify?.(
+        fr(`${name} linked to your Money Hub.`, `${name} connecté à votre Coffre Épargne.`),
+        'success'
+      );
     }
     setConnectingPlatform(null);
   };
 
+  const emergencyTotal = wealth.emergencyFund.tier1 + wealth.emergencyFund.tier2;
+  const emergencyPct = Math.min(100, Math.round((emergencyTotal / Math.max(1, wealth.emergencyFund.target)) * 100));
+
   return (
-    <div className="max-w-[1200px] mx-auto space-y-10 animate-in fade-in duration-500 pb-24 px-4">
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-        <div className="space-y-2">
-          <h1 className="text-4xl font-[1000] text-slate-900 tracking-tight leading-none">Money Hub</h1>
-          <p className="text-slate-500 font-bold text-sm">Grow your money and protect it from inflation.</p>
+    <div className="space-y-8 pb-12">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div>
+          <p className={`text-xs font-semibold ${theme.primaryText}`}>
+            {fr('Wealth Protection & Savings', 'Protection Patrimoniale & Épargne')} · {corridorLabel}
+          </p>
+          <h1 className="font-display text-3xl md:text-4xl font-bold text-slate-900 mt-1">
+            {fr('Money Hub', 'Coffre Épargne')}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {fr(
+              'Build your safety net, hedge against inflation in USD, and track custom goals.',
+              'Constituez votre fonds d’urgence, protégez-vous contre l’inflation en USD et suivez vos objectifs.'
+            )}
+          </p>
         </div>
-        <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200">
-           <button onClick={() => setActiveTab('wealth')} className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${activeTab === 'wealth' ? 'bg-white text-purple-600 shadow-md' : 'text-slate-400 hover:text-slate-700'}`}>My Wealth</button>
-           <button onClick={() => setActiveTab('goals')} className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${activeTab === 'goals' ? 'bg-white text-purple-600 shadow-md' : 'text-slate-400 hover:text-slate-700'}`}>Custom Goals</button>
-           <button onClick={() => setActiveTab('strategy')} className={`px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${activeTab === 'strategy' ? 'bg-white text-purple-600 shadow-md' : 'text-slate-400 hover:text-slate-700'}`}>AI Plan</button>
+
+        <div className="flex bg-white p-1.5 rounded-2xl border border-[#EAE4D8] shadow-sm self-start md:self-auto">
+          {(
+            [
+              { id: 'wealth', label: fr('My Wealth', 'Mon Patrimoine') },
+              { id: 'goals', label: fr(`Custom Goals (${goals.length})`, `Objectifs (${goals.length})`) },
+              { id: 'strategy', label: fr('AI Wealth Plan', 'Plan IA') },
+            ] as const
+          ).map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-4 py-2 rounded-xl font-bold text-xs transition-all ${
+                activeTab === tab.id ? `${theme.primaryBg} text-white shadow-sm` : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </header>
 
       {activeTab === 'wealth' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-8 space-y-8">
-            
-            {/* TIERED EMERGENCY FUND SECTION */}
-            <section className="bg-white p-8 md:p-10 rounded-[3rem] border border-slate-100 shadow-xl space-y-8">
-              <div className="flex items-center justify-between">
-                <div className="space-y-1">
-                  <h2 className="text-2xl font-black text-slate-900">Your Safety Net</h2>
-                  <p className="text-sm text-slate-400 font-bold uppercase tracking-widest">Tiered Emergency Fund</p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          <div className="lg:col-span-8 space-y-7">
+            {/* TIERED SAFETY NET */}
+            <section className="bg-white p-7 md:p-8 rounded-3xl border border-[#EAE4D8] shadow-sm space-y-7">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className={`text-xs font-semibold ${theme.primaryText}`}>
+                    {fr('Tiered Emergency Reserve', 'Réserve d’Urgence Multi-Niveaux')}
+                  </p>
+                  <h2 className="font-display text-2xl font-bold text-slate-900 mt-0.5">
+                    {fr('Your Safety Net', 'Votre Filet de Sécurité')}
+                  </h2>
                 </div>
-                <div className="w-14 h-14 bg-emerald-50 text-emerald-500 rounded-2xl flex items-center justify-center">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="p-6 bg-slate-50 rounded-[2rem] border border-slate-100 space-y-4">
-                  <div className="flex justify-between items-start">
-                    <span className="text-[10px] font-black text-emerald-600 uppercase bg-emerald-50 px-3 py-1 rounded-lg">Tier 1: Instant Access</span>
-                    <span className="text-xs font-bold text-slate-400 italic">No Withdrawal Fees</span>
-                  </div>
-                  <p className="text-3xl font-black text-slate-900">{currencySymbol}{wealth.emergencyFund.tier1.toLocaleString()}</p>
-                  <p className="text-xs text-slate-500 font-medium">Keep this for immediate needs like repairs or health.</p>
-                  <button onClick={() => handleMoveToEmergency(10000, 1)} className="w-full py-3 bg-white border border-slate-200 rounded-xl font-black text-[10px] uppercase tracking-widest hover:border-emerald-500 hover:text-emerald-600 transition-all">+ Add {currencySymbol}10k</button>
-                </div>
-
-                <div className="p-6 bg-slate-50 rounded-[2rem] border border-slate-100 space-y-4">
-                  <div className="flex justify-between items-start">
-                    <span className="text-[10px] font-black text-indigo-600 uppercase bg-indigo-50 px-3 py-1 rounded-lg">Tier 2: Growth</span>
-                    <span className="text-xs font-bold text-slate-400 italic">10% - 15% Interest</span>
-                  </div>
-                  <p className="text-3xl font-black text-slate-900">{currencySymbol}{wealth.emergencyFund.tier2.toLocaleString()}</p>
-                  <p className="text-xs text-slate-500 font-medium">Locked for growth. Best for long-term protection.</p>
-                  <button onClick={() => handleMoveToEmergency(20000, 2)} className="w-full py-3 bg-white border border-slate-200 rounded-xl font-black text-[10px] uppercase tracking-widest hover:border-indigo-500 hover:text-indigo-600 transition-all">+ Add {currencySymbol}20k</button>
+                <div className={`w-12 h-12 ${theme.softBg} ${theme.primaryText} rounded-2xl flex items-center justify-center shrink-0`}>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
                 </div>
               </div>
 
-              <div className="space-y-3">
-                <div className="flex justify-between items-end px-1">
-                  <p className="text-xs font-black text-slate-400 uppercase tracking-widest">Progress to {currencySymbol}{wealth.emergencyFund.target.toLocaleString()} Target</p>
-                  <p className="text-sm font-black text-emerald-500">{Math.round(((wealth.emergencyFund.tier1 + wealth.emergencyFund.tier2)/wealth.emergencyFund.target)*100)}%</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="p-6 bg-emerald-50/55 rounded-2xl border border-emerald-200/70 space-y-4">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-emerald-800">
+                      {fr('Tier 1 · Instant Access', 'Niveau 1 · Accès Immédiat')}
+                    </span>
+                    <span className="text-emerald-700/80 font-medium">
+                      {fr('Zero withdrawal fee', 'Retrait sans frais')}
+                    </span>
+                  </div>
+                  <p className="font-mono-num text-3xl font-bold text-slate-900">
+                    {currencySymbol}
+                    {wealth.emergencyFund.tier1.toLocaleString()}
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {fr(
+                      'Liquid buffer for immediate medical, home, or travel needs.',
+                      'Réserve liquide disponible instantanément pour les imprévus médicaux ou familiaux.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleMoveToEmergency(10000, 1)}
+                    className="w-full py-2.5 bg-white hover:bg-emerald-700 hover:text-white text-emerald-800 border border-emerald-300 rounded-xl font-bold text-xs transition-all"
+                  >
+                    + {fr('Add', 'Ajouter')} {currencySymbol}10,000
+                  </button>
                 </div>
-                <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-emerald-500 to-indigo-600 rounded-full transition-all duration-1000" style={{ width: `${Math.min(100, ((wealth.emergencyFund.tier1 + wealth.emergencyFund.tier2)/wealth.emergencyFund.target)*100)}%` }}></div>
+
+                <div className="p-6 bg-teal-50/55 rounded-2xl border border-teal-200/70 space-y-4">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-teal-800">
+                      {fr('Tier 2 · Growth Lock', 'Niveau 2 · Épargne Croissance')}
+                    </span>
+                    <span className="text-teal-700/80 font-medium">
+                      {fr('10%–15% p.a.', '10 %–15 % / an')}
+                    </span>
+                  </div>
+                  <p className="font-mono-num text-3xl font-bold text-slate-900">
+                    {currencySymbol}
+                    {wealth.emergencyFund.tier2.toLocaleString()}
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {fr(
+                      'Compounding reserve built for long-term family & business stability.',
+                      'Réserve rémunérée conçue pour la stabilité familiale et professionnelle.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleMoveToEmergency(20000, 2)}
+                    className="w-full py-2.5 bg-white hover:bg-teal-700 hover:text-white text-teal-800 border border-teal-300 rounded-xl font-bold text-xs transition-all"
+                  >
+                    + {fr('Add', 'Ajouter')} {currencySymbol}20,000
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex justify-between items-baseline text-xs">
+                  <span className="font-semibold text-slate-600">
+                    {fr('Progress to', 'Progression vers l’objectif de')} {currencySymbol}
+                    {wealth.emergencyFund.target.toLocaleString()}
+                  </span>
+                  <span className={`font-mono-num font-bold ${theme.primaryText}`}>{emergencyPct}%</span>
+                </div>
+                <div className="h-3 bg-[#F1EDE4] rounded-full overflow-hidden">
+                  <div
+                    className={`h-full bg-gradient-to-r ${theme.progressGradient} rounded-full transition-all duration-700`}
+                    style={{ width: `${emergencyPct}%` }}
+                  />
                 </div>
               </div>
             </section>
 
-            {/* DOLLAR HEDGE SECTION */}
-            <section className="bg-slate-900 p-8 md:p-12 rounded-[3.5rem] text-white relative overflow-hidden shadow-2xl group">
-               <div className="absolute top-0 right-0 w-64 h-64 bg-purple-600 rounded-full blur-[120px] opacity-20 group-hover:opacity-30 transition-opacity"></div>
-               <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-10 items-center">
-                 <div className="space-y-6">
-                    <div className="inline-flex items-center gap-2 bg-purple-500/20 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border border-white/10">
-                      🛡️ Inflation Shield
-                    </div>
-                    <h2 className="text-3xl md:text-4xl font-black leading-tight tracking-tight">Hedge Against Devaluation</h2>
-                    <p className="text-slate-400 text-sm font-medium leading-relaxed">Protect the value of your money by converting a portion of your local balance into a <b>Dollar Fund</b>.</p>
-                    <div className="flex gap-4">
-                       <button onClick={() => handleDollarHedge(50000)} className="flex-1 bg-white text-slate-900 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-purple-400 hover:text-white transition-all">Protect {currencySymbol}50,000</button>
-                    </div>
-                 </div>
-                 <div className="bg-white/5 border border-white/10 p-8 rounded-[2.5rem] backdrop-blur-xl text-center space-y-2">
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Dollar Fund Balance</p>
-                    <p className="text-5xl font-black text-white tracking-tighter">${wealth.dollarFund.balanceUsd.toFixed(2)}</p>
-                    <p className="text-[10px] font-bold text-purple-400 uppercase tracking-widest">Cost Basis: {currencySymbol}{wealth.dollarFund.investedNaira.toLocaleString()}</p>
-                 </div>
-               </div>
-            </section>
+            {/* FLAG-ACCENTED DOLLAR INFLATION SHIELD */}
+            <section className={`bg-gradient-to-br ${theme.heroGradient} p-7 md:p-9 rounded-3xl text-white relative overflow-hidden shadow-xl border ${theme.heroBorder}`}>
+              <div className="absolute inset-x-0 top-0 h-1" style={{ background: theme.topStripeGradient }} />
+              <div className={`absolute -top-20 -right-16 w-64 h-64 ${theme.heroGlowPrimary} rounded-full blur-3xl pointer-events-none`} />
+              <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-7 items-center">
+                <div className="space-y-4">
+                  <p className={`text-xs font-semibold ${theme.heroLabelText}`}>
+                    {fr('Inflation Shield · USD Treasury Reserve', 'Bouclier Inflation · Réserve Trésorerie USD')}
+                  </p>
+                  <h2 className="font-display text-3xl font-bold leading-tight">
+                    {fr('Hedge Against Devaluation', 'Protégez Votre Pouvoir d’Achat')}
+                  </h2>
+                  <p className={`text-sm ${theme.heroMetaText} leading-relaxed`}>
+                    {fr(
+                      `Preserve your purchasing power by converting a portion of your ${user.currency} vault into a liquid US Dollar reserve.`,
+                      `Sécurisez votre patrimoine en convertissant une partie de votre coffre ${user.currency} en réserve liquide en dollars US.`
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleDollarHedge(50000)}
+                    className={`px-6 py-3.5 rounded-xl font-bold text-xs transition-all active:scale-[0.98] ${theme.heroCta}`}
+                  >
+                    {fr(`Protect ${currencySymbol}50,000 into USD`, `Convertir ${currencySymbol}50 000 en USD`)}
+                  </button>
+                </div>
 
+                <div className="bg-white/8 border border-white/15 p-7 rounded-2xl text-center space-y-1.5">
+                  <p className={`text-xs font-medium ${theme.heroLabelText}`}>
+                    {fr('Dollar Fund Balance', 'Solde du Fonds USD')}
+                  </p>
+                  <p className="font-mono-num text-4xl md:text-5xl font-bold text-white">
+                    ${wealth.dollarFund.balanceUsd.toFixed(2)}
+                  </p>
+                  <p className="text-xs text-white/75 font-mono-num pt-1">
+                    {fr('Cost basis:', 'Montant investi :')} {currencySymbol}
+                    {wealth.dollarFund.investedNaira.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+            </section>
           </div>
 
-          {/* SIDEBAR: FINTECH CONNECTIVITY */}
-          <div className="lg:col-span-4 space-y-8">
-            <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-xl space-y-6">
-              <h3 className="text-lg font-[1000] text-slate-900 tracking-tight leading-none">Connect to Fintechs</h3>
-              <p className="text-xs text-slate-400 font-medium leading-relaxed">Seamlessly move funds to your favorite specialized platforms in {user.country}.</p>
-              
-              <div className="space-y-3">
+          {/* SIDEBAR: FINTECH PARTNERS & WEALTH ADVISOR */}
+          <div className="lg:col-span-4 space-y-6">
+            <div className="bg-white p-6 rounded-3xl border border-[#EAE4D8] shadow-sm space-y-5">
+              <div>
+                <h3 className="font-display text-xl font-bold text-slate-900">
+                  {fr('Connect to Fintechs', 'Connecter vos Fintechs')}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {fr(
+                    `Link your trusted savings & investment platforms in ${corridorLabel}.`,
+                    `Reliez vos plateformes d’épargne et de paiement au ${corridorLabel}.`
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
                 {partners.map(p => {
                   const isConnected = wealth.connectedPlatforms.includes(p.name);
                   const isConnecting = connectingPlatform === p.name;
-                  
                   return (
-                    <button 
-                      key={p.name} 
+                    <button
+                      key={p.name}
+                      type="button"
                       onClick={() => handleConnectFintech(p.name)}
                       disabled={isConnected || isConnecting}
-                      className={`w-full flex items-center justify-between p-4 rounded-2xl border transition-all group ${isConnected ? 'bg-emerald-50 border-emerald-100' : 'bg-slate-50 border-slate-100 hover:border-purple-600 hover:bg-white'}`}
+                      className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all text-left ${
+                        isConnected
+                          ? 'bg-emerald-50/70 border-emerald-200'
+                          : 'bg-[#FAF8F4] border-[#EAE4D8] hover:border-slate-400 hover:bg-white'
+                      }`}
                     >
-                      <div className="flex items-center gap-4">
-                        <div className={`w-10 h-10 rounded-xl shadow-sm flex items-center justify-center text-xl group-hover:scale-110 transition-transform ${isConnected ? 'bg-emerald-500 text-white' : 'bg-white'}`}>
-                          {isConnected ? '✓' : p.logo}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                            isConnected ? 'bg-emerald-700 text-white' : p.accent
+                          }`}
+                        >
+                          {isConnected ? '✓' : p.monogram}
                         </div>
-                        <div className="text-left">
-                          <p className="font-black text-slate-800 text-sm leading-none">{p.name}</p>
-                          <p className="text-[8px] font-bold text-slate-400 uppercase mt-1 tracking-wider">{isConnecting ? 'Linking Node...' : isConnected ? 'Node Synchronized' : p.desc}</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm text-slate-900 truncate">{p.name}</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {isConnecting
+                              ? fr('Linking account...', 'Connexion en cours...')
+                              : isConnected
+                              ? fr('Connected', 'Connecté')
+                              : p.desc}
+                          </p>
                         </div>
                       </div>
-                      {!isConnected && !isConnecting && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-slate-300 group-hover:text-purple-600"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>}
-                      {isConnecting && <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin"></div>}
+                      {isConnecting && (
+                        <div className="w-4 h-4 border-2 border-teal-700 border-t-transparent rounded-full animate-spin shrink-0" />
+                      )}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="pt-4 border-t border-slate-50">
-                 <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center leading-relaxed">Automated "Standing Orders" available for connected accounts.</p>
-              </div>
+              <p className="text-[11px] text-slate-500 pt-3 border-t border-[#F0ECE2]">
+                {fr(
+                  'Standing orders are available on all linked platforms.',
+                  'Les virements permanents sont disponibles sur toutes les plateformes liées.'
+                )}
+              </p>
             </div>
 
-            <div className="bg-indigo-600 p-8 rounded-[3rem] text-white shadow-2xl space-y-6 relative overflow-hidden group">
-               <div className="absolute -bottom-8 -right-8 w-32 h-32 bg-white/10 rounded-full group-hover:scale-150 transition-transform duration-1000"></div>
-               <h3 className="font-black text-xl leading-tight tracking-tight">Need a Strategy?</h3>
-               <p className="text-indigo-100 text-sm font-medium leading-relaxed">Let PayFlow AI analyze your balance and goals to suggest the best split for your wealth.</p>
-               <button onClick={getStrategy} className="w-full py-4 bg-white text-indigo-600 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl hover:bg-indigo-50 transition-all">Generate My Plan</button>
+            <div className={`bg-gradient-to-br ${theme.heroGradient} p-6 rounded-3xl text-white shadow-lg space-y-4`}>
+              <h3 className="font-display text-xl font-bold">
+                {fr('Need a Personal Wealth Plan?', 'Besoin d’un Plan Patrimonial ?')}
+              </h3>
+              <p className={`text-xs ${theme.heroMetaText} leading-relaxed`}>
+                {fr(
+                  'Generate a tailored allocation strategy with AI or chat with our regional wealth concierge.',
+                  'Générez une stratégie d’allocation sur mesure avec notre IA ou échangez avec votre conseiller.'
+                )}
+              </p>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={getStrategy}
+                  className={`w-full py-3 rounded-xl font-bold text-xs transition-all ${theme.heroCta}`}
+                >
+                  {fr('Generate AI Wealth Plan', 'Générer mon Plan IA')}
+                </button>
+                {onOpenConcierge && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenConcierge({ topic: fr('Wealth Protection & Dollar Hedge', 'Protection Patrimoniale & USD') })
+                    }
+                    className="w-full py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-white rounded-xl font-semibold text-xs transition-all"
+                  >
+                    {fr('Ask a Wealth Advisor', 'Parler à un Conseiller')}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {activeTab === 'goals' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl">
-               <div className="flex items-center justify-between mb-10">
-                  <h3 className="text-2xl font-[1000] text-slate-900 tracking-tight">Custom Goals</h3>
-                  <button onClick={() => setShowAdd(true)} className="bg-purple-600 text-white px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg hover:bg-purple-700 transition-all">+ New Goal</button>
-               </div>
-               
-               {showAdd && (
-                <div className="mb-10 bg-slate-50 p-8 rounded-[2.5rem] border-2 border-purple-100 space-y-6 animate-in slide-in-from-top-4">
-                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                     <div className="space-y-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Goal Name</label>
-                        <input placeholder="e.g. New Laptop" className="w-full bg-white border border-slate-200 p-4 rounded-2xl focus:ring-2 focus:ring-purple-600 outline-none font-black text-slate-800" value={newGoal.title} onChange={e => setNewGoal({...newGoal, title: e.target.value})} />
-                     </div>
-                     <div className="space-y-2">
-                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Target Amount ({currencySymbol})</label>
-                        <input type="number" placeholder="0.00" className="w-full bg-white border border-slate-200 p-4 rounded-2xl focus:ring-2 focus:ring-purple-600 outline-none font-black text-slate-800" value={newGoal.target} onChange={e => setNewGoal({...newGoal, target: e.target.value})} />
-                     </div>
-                   </div>
-                   <div className="flex justify-end gap-3">
-                     <button onClick={() => setShowAdd(false)} className="px-6 py-2 text-slate-400 font-black text-[10px] uppercase tracking-widest">Cancel</button>
-                     <button onClick={handleAddGoal} className="bg-slate-900 text-white px-10 py-3 rounded-2xl font-black text-[10px] uppercase tracking-[0.2em] shadow-xl">Activate Goal</button>
-                   </div>
-                </div>
-              )}
-
-               <div className="space-y-12">
-                  {goals.length > 0 ? goals.map((goal) => (
-                    <div key={goal.id} className="space-y-6 group">
-                      <div className="flex justify-between items-end">
-                        <div>
-                          <h4 className="text-2xl font-black text-slate-800 group-hover:text-purple-600 transition-colors">{goal.title}</h4>
-                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">{currencySymbol} {goal.current.toLocaleString()} / {goal.target.toLocaleString()}</p>
-                        </div>
-                        <span className="text-xl font-black text-slate-900">{Math.round((goal.current / goal.target) * 100)}%</span>
-                      </div>
-                      <div className="h-4 bg-slate-100 rounded-full overflow-hidden p-0.5">
-                        <div 
-                          className={`h-full ${goal.color} rounded-full transition-all duration-1000 shadow-sm`} 
-                          style={{ width: `${Math.min(100, (goal.current / goal.target) * 100)}%` }}
-                        ></div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button 
-                          onClick={() => handleContributeToGoal(goal, 5000)}
-                          className="px-6 py-3 bg-slate-50 border border-slate-100 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-white hover:border-purple-600 transition-all shadow-sm"
-                        >
-                          + Add {currencySymbol}5k
-                        </button>
-                        <button 
-                          onClick={() => handleContributeToGoal(goal, 20000)}
-                          className="px-6 py-3 bg-slate-50 border border-slate-100 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-white hover:border-purple-600 transition-all shadow-sm"
-                        >
-                          + Add {currencySymbol}20k
-                        </button>
-                      </div>
-                    </div>
-                  )) : (
-                    <div className="py-20 text-center opacity-30 grayscale flex flex-col items-center gap-6">
-                       <div className="w-20 h-20 bg-slate-100 rounded-3xl flex items-center justify-center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></div>
-                       <p className="font-black text-xs uppercase tracking-[0.3em]">No Recorded Goals</p>
-                    </div>
-                  )}
-               </div>
+        <div className="bg-white p-7 md:p-9 rounded-3xl border border-[#EAE4D8] shadow-sm space-y-7">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-slate-900">
+                {fr('Custom Savings Goals', 'Objectifs d’Épargne Personnalisés')}
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                {fr(
+                  'Ring-fence funds for milestones without touching your daily spend.',
+                  'Mettez de côté pour vos projets sans toucher à votre budget quotidien.'
+                )}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowAdd(!showAdd)}
+              className={`px-5 py-2.5 ${theme.primaryBg} ${theme.primaryHover} text-white rounded-xl font-bold text-xs transition-all self-start sm:self-auto`}
+            >
+              {showAdd ? fr('Close Form', 'Fermer') : fr('+ New Goal', '+ Nouvel Objectif')}
+            </button>
           </div>
+
+          {showAdd && (
+            <div className="bg-[#FAF8F4] p-6 rounded-2xl border border-[#EAE4D8] space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {fr('Goal Name', 'Nom de l’objectif')}
+                  </label>
+                  <input
+                    placeholder={fr('e.g. Solar Backup Inverter', 'ex. Achat Véhicule ou Voyage')}
+                    className={`w-full bg-white border border-[#E5DFD3] px-4 py-3 rounded-xl text-sm font-medium outline-none ${theme.ringFocus}`}
+                    value={newGoal.title}
+                    onChange={e => setNewGoal({ ...newGoal, title: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {fr(`Target Amount (${currencySymbol})`, `Montant cible (${currencySymbol})`)}
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="250000"
+                    className={`w-full bg-white border border-[#E5DFD3] px-4 py-3 rounded-xl text-sm font-mono-num font-semibold outline-none ${theme.ringFocus}`}
+                    value={newGoal.target}
+                    onChange={e => setNewGoal({ ...newGoal, target: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-600 mr-1">{fr('Accent:', 'Couleur :')}</span>
+                  {GOAL_COLORS.map(c => (
+                    <button
+                      key={c.cls}
+                      type="button"
+                      onClick={() => setNewGoal({ ...newGoal, color: c.cls })}
+                      title={c.label}
+                      className={`w-6 h-6 rounded-full ${c.cls} transition-transform ${
+                        newGoal.color === c.cls ? 'ring-2 ring-offset-2 ring-slate-900 scale-110' : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdd(false)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-900"
+                  >
+                    {fr('Cancel', 'Annuler')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddGoal}
+                    className={`px-6 py-2.5 ${theme.primaryBg} ${theme.primaryHover} text-white rounded-xl font-bold text-xs transition-all`}
+                  >
+                    {fr('Create Goal', 'Créer l’objectif')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {goals.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {goals.map(goal => {
+                const pct = Math.min(100, Math.round((goal.current / Math.max(1, goal.target)) * 100));
+                return (
+                  <div key={goal.id} className="p-6 rounded-2xl bg-[#FAF8F4] border border-[#EAE4D8] space-y-4">
+                    <div className="flex justify-between items-start gap-3">
+                      <div>
+                        <h4 className="font-bold text-lg text-slate-900">{goal.title}</h4>
+                        <p className="font-mono-num text-xs text-slate-500 mt-0.5">
+                          {currencySymbol}
+                          {goal.current.toLocaleString()} {fr('of', 'sur')} {currencySymbol}
+                          {goal.target.toLocaleString()}
+                        </p>
+                      </div>
+                      <span className={`font-mono-num text-base font-bold ${theme.primaryText}`}>{pct}%</span>
+                    </div>
+                    <div className="h-2.5 bg-white rounded-full overflow-hidden border border-[#EAE4D8]">
+                      <div className={`h-full ${goal.color} rounded-full transition-all duration-700`} style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleContributeToGoal(goal, 5000)}
+                        className="px-4 py-2 bg-white border border-[#E5DFD3] hover:border-slate-400 text-slate-800 rounded-xl text-xs font-bold transition-all"
+                      >
+                        + {fr('Add', 'Ajouter')} {currencySymbol}5k
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleContributeToGoal(goal, 20000)}
+                        className="px-4 py-2 bg-white border border-[#E5DFD3] hover:border-slate-400 text-slate-800 rounded-xl text-xs font-bold transition-all"
+                      >
+                        + {fr('Add', 'Ajouter')} {currencySymbol}20k
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-14 text-center bg-[#FAF8F4] rounded-2xl border border-dashed border-[#E2DACB] space-y-3">
+              <p className="font-display text-xl font-semibold text-slate-800">
+                {fr('No savings goals yet', 'Aucun objectif d’épargne')}
+              </p>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                {fr(
+                  'Create your first goal—like Rent Reserve, Travel, or Business Inventory—and fund it in one tap.',
+                  'Créez votre premier objectif — Loyer, Voyage ou Stock Pro — et alimentez-le en un geste.'
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAdd(true)}
+                className={`px-5 py-2.5 ${theme.primaryBg} ${theme.primaryHover} text-white rounded-xl text-xs font-bold transition-all`}
+              >
+                {fr('Create Your First Goal', 'Créer mon premier objectif')}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {activeTab === 'strategy' && (
-        <div className="bg-white rounded-[3.5rem] border border-slate-100 shadow-xl overflow-hidden min-h-[600px] flex flex-col">
-          <div className="bg-slate-950 p-10 md:p-16 text-white shrink-0 relative overflow-hidden">
-             <div className="absolute top-0 right-0 w-96 h-96 bg-purple-600 rounded-full blur-[150px] opacity-30 animate-pulse"></div>
-             <div className="relative z-10 space-y-4">
-                <h2 className="text-4xl md:text-5xl font-[1000] tracking-tighter leading-none">Neural Wealth Strategy</h2>
-                <p className="text-slate-400 text-lg max-w-2xl font-medium">Tailored financial planning based on regional inflation and your spending velocity.</p>
-             </div>
+        <div className="bg-white rounded-3xl border border-[#EAE4D8] shadow-sm overflow-hidden">
+          <div className={`bg-gradient-to-r ${theme.heroGradient} p-8 md:p-10 text-white relative`}>
+            <div className="absolute inset-x-0 top-0 h-1" style={{ background: theme.topStripeGradient }} />
+            <p className={`text-xs font-semibold ${theme.heroLabelText}`}>
+              {fr('Personalized Advisory', 'Conseil Personnalisé')}
+            </p>
+            <h2 className="font-display text-3xl font-bold mt-1">
+              {fr('AI Wealth Strategy', 'Stratégie Patrimoniale IA')}
+            </h2>
+            <p className={`text-sm ${theme.heroMetaText} mt-2 max-w-2xl`}>
+              {fr(
+                `Tailored allocation guidance factoring in ${corridorLabel} regional inflation, your emergency safety net, and active goals.`,
+                `Conseils d’allocation sur mesure adaptés à l’économie au ${corridorLabel}, votre réserve d’urgence et vos objectifs actifs.`
+              )}
+            </p>
           </div>
-          <div className="p-10 md:p-16 flex-1 bg-white relative">
-             {loading ? (
-                <div className="h-full flex flex-col items-center justify-center space-y-8 py-20">
-                   <div className="w-20 h-20 border-8 border-slate-100 border-t-purple-600 rounded-full animate-spin"></div>
-                   <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.3em]">Scanning Financial Grid...</p>
+          <div className="p-8 md:p-10">
+            {loading ? (
+              <div className="py-16 flex flex-col items-center gap-4">
+                <div className="w-12 h-12 border-4 border-teal-100 border-t-teal-700 rounded-full animate-spin" />
+                <p className="text-xs font-semibold text-slate-500">
+                  {fr('Synthesizing your personalized wealth plan...', 'Élaboration de votre plan patrimonial personnalisé...')}
+                </p>
+              </div>
+            ) : strategy ? (
+              <div className="max-w-3xl space-y-5">
+                <div className="space-y-3.5 text-slate-700 text-sm md:text-base leading-relaxed">
+                  {strategy
+                    .split('\n')
+                    .filter(l => l.trim())
+                    .map((line, i) => (
+                      <p key={i} className={line.startsWith('*') ? 'pl-4 text-slate-800 font-medium' : ''}>
+                        {line.replace(/^\*+\s*/, '• ')}
+                      </p>
+                    ))}
                 </div>
-             ) : strategy ? (
-                <div className="animate-in slide-in-from-bottom-8 duration-700 max-w-3xl">
-                   <div className="flex items-center gap-4 mb-10">
-                      <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center shadow-sm">
-                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-                      </div>
-                      <h3 className="text-2xl font-black text-slate-900 tracking-tight">AI Generated Strategy</h3>
-                   </div>
-                   <div className="prose prose-slate max-w-none text-slate-600 font-medium leading-relaxed space-y-6 text-lg">
-                      {strategy.split('\n').map((line, i) => (
-                        <p key={i} className={line.startsWith('*') ? 'pl-6 border-l-4 border-purple-100 italic' : ''}>{line.replace(/^\*+/, '')}</p>
-                      ))}
-                   </div>
-                   <button onClick={getStrategy} className="mt-12 px-10 py-5 bg-slate-900 text-white rounded-[2rem] font-black text-[10px] uppercase tracking-[0.25em] shadow-2xl hover:bg-purple-600 transition-all active:scale-95">Re-Generate Logic</button>
+                <div className="pt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={getStrategy}
+                    className={`px-6 py-3 ${theme.primaryBg} ${theme.primaryHover} text-white rounded-xl font-bold text-xs transition-all`}
+                  >
+                    {fr('Refresh Strategy', 'Actualiser la stratégie')}
+                  </button>
+                  {onOpenConcierge && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenConcierge({ topic: fr('Review AI Wealth Strategy', 'Révision Stratégie IA') })}
+                      className="px-6 py-3 bg-[#FAF8F4] border border-[#E5DFD3] hover:border-slate-400 text-slate-800 rounded-xl font-semibold text-xs transition-all"
+                    >
+                      {fr('Discuss with Concierge', 'Discuter avec un Conseiller')}
+                    </button>
+                  )}
                 </div>
-             ) : (
-                <div className="h-full flex flex-col items-center justify-center py-20 text-center space-y-8 grayscale opacity-30">
-                   <div className="w-24 h-24 bg-slate-50 rounded-[2.5rem] flex items-center justify-center text-slate-300">
-                      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                   </div>
-                   <p className="font-black text-xs uppercase tracking-[0.4em]">Engine Idle: Generation Required</p>
-                   <button onClick={getStrategy} className="bg-slate-900 text-white px-12 py-5 rounded-[2rem] font-black uppercase tracking-[0.2em] text-[10px] hover:bg-purple-600 transition-all">Initialize Synthesis</button>
-                </div>
-             )}
+              </div>
+            ) : (
+              <div className="py-14 text-center space-y-4">
+                <p className="font-display text-2xl font-semibold text-slate-900">
+                  {fr('Ready when you are', 'Prêt quand vous l’êtes')}
+                </p>
+                <p className="text-sm text-slate-500 max-w-md mx-auto">
+                  {fr(
+                    'Generate a custom breakdown between emergency liquidity, USD hedging, and goal savings.',
+                    'Générez une répartition personnalisée entre liquidité d’urgence, bouclier USD et épargne par objectif.'
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={getStrategy}
+                  className={`px-7 py-3.5 ${theme.primaryBg} ${theme.primaryHover} text-white rounded-xl font-bold text-xs transition-all shadow-md`}
+                >
+                  {fr('Generate My Strategy', 'Générer ma Stratégie')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

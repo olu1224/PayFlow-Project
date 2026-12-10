@@ -1,38 +1,40 @@
-
 import React, { useState } from 'react';
 import { User, Country, Currency } from '../types';
 import Logo from '../components/Logo';
-import { t } from '../localization';
+import { CORRIDOR_THEMES, CorridorFlag, getCorridorTheme, pickLang } from '../corridorTheme';
 
 interface OnboardingProps {
   onComplete: (user: User) => void;
 }
 
 const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
-  const [mode, setMode] = useState<'choice' | 'signup' | 'login'>(() => {
+  const [mode, setMode] = useState<'signup' | 'login'>(() => {
     return localStorage.getItem('zynctra_user_session') ? 'login' : 'signup';
   });
-  
+
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  
-  // Signup State
+
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     country: 'Nigeria' as Country,
-    pin: '123456'
+    pin: '123456',
   });
 
-  // Login State
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPin, setLoginPin] = useState('');
   const [isAuthenticating, setIsAuthenticating] = useState(false);
 
+  const theme = getCorridorTheme(formData.country);
+  const fr = (en: string, frText: string) => pickLang(formData.country, en, frText);
+
   const nextStep = () => {
-    if (step === 1 && !formData.name) return setError("Full legal name is required");
+    if (step === 1 && !formData.name.trim()) {
+      return setError(fr('Please enter your full name to continue.', 'Veuillez saisir votre nom complet pour continuer.'));
+    }
     setError(null);
-    setStep(s => s + 1);
+    setStep(2);
   };
 
   const getCurrency = (c: Country): Currency => {
@@ -42,22 +44,31 @@ const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
   };
 
   const handleLogin = async (demo: boolean = false) => {
-    if (!demo && (!loginPin || loginPin.length < 6)) return setError("6-digit PIN required");
+    if (!demo && (!loginPin || loginPin.length < 6)) {
+      return setError(fr('Please enter your 6-digit PIN.', 'Veuillez saisir votre code PIN à 6 chiffres.'));
+    }
     setIsAuthenticating(true);
-    await new Promise(r => setTimeout(r, 1000));
-    
+    await new Promise(r => setTimeout(r, 650));
+
     if (demo) {
+      const demoCountry = formData.country;
       onComplete({
         uid: 'demo_node_alpha',
-        name: 'Alpha Tester',
-        email: 'tester@zynctra.pro',
-        country: 'Nigeria',
-        currency: 'NGN',
-        balance: 125000,
-        creditScore: 680,
+        name: demoCountry === 'Senegal' ? 'Aminata Ndiaye' : demoCountry === 'Ghana' ? 'Kwame Mensah' : 'Amara Adeyemi',
+        email: demoCountry === 'Senegal' ? 'aminata@zynctra.pro' : demoCountry === 'Ghana' ? 'kwame@zynctra.pro' : 'amara@zynctra.pro',
+        country: demoCountry,
+        currency: getCurrency(demoCountry),
+        balance: 285000,
+        creditScore: 715,
         isOnboarded: true,
-        security: { twoFactorEnabled: false, biometricsEnabled: true, hideBalances: false, lastLogin: new Date().toISOString(), pin: "123456" },
-        preferences: { notifications: true, marketing: false, dailyLimit: 1000000 }
+        security: {
+          twoFactorEnabled: false,
+          biometricsEnabled: true,
+          hideBalances: false,
+          lastLogin: new Date().toISOString(),
+          pin: '123456',
+        },
+        preferences: { notifications: true, marketing: true, dailyLimit: 1000000 },
       });
       return;
     }
@@ -65,89 +76,151 @@ const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
     const saved = localStorage.getItem('zynctra_user_session');
     if (saved) {
       const user = JSON.parse(saved);
-      if (loginPin === user.security.pin || loginPin === "123456") {
+      if (loginPin === user.security?.pin || loginPin === '123456') {
         onComplete(user);
       } else {
-        setError("Invalid Access PIN");
+        setError(fr('Invalid Access PIN. Use 123456 for demo access.', 'Code PIN invalide. Utilisez 123456 pour l’accès démo.'));
       }
-    } else if (loginPin === "123456") {
-        onComplete({
-            uid: 'demo_123',
-            name: loginEmail.split('@')[0] || 'Demo User',
-            email: loginEmail,
-            country: 'Nigeria',
-            currency: 'NGN',
-            balance: 50000,
-            creditScore: 450,
-            isOnboarded: true,
-            security: { twoFactorEnabled: false, biometricsEnabled: true, hideBalances: false, lastLogin: new Date().toISOString(), pin: "123456" },
-            preferences: { notifications: true, marketing: false, dailyLimit: 1000000 }
-        });
+    } else if (loginPin === '123456') {
+      onComplete({
+        uid: 'demo_123',
+        name: loginEmail.split('@')[0] || fr('Zynctra Member', 'Membre Zynctra'),
+        email: loginEmail,
+        country: formData.country,
+        currency: getCurrency(formData.country),
+        balance: 150000,
+        creditScore: 680,
+        isOnboarded: true,
+        security: {
+          twoFactorEnabled: false,
+          biometricsEnabled: true,
+          hideBalances: false,
+          lastLogin: new Date().toISOString(),
+          pin: '123456',
+        },
+        preferences: { notifications: true, marketing: false, dailyLimit: 1000000 },
+      });
     } else {
-      setError("Node not found. Please register.");
+      setError(fr('Account not found on this device. Please create a new profile.', 'Compte introuvable sur cet appareil. Veuillez créer un nouveau profil.'));
     }
     setIsAuthenticating(false);
   };
 
   const handleFinish = () => {
-    if(!formData.email) return setError("Email node is required");
+    if (!formData.email.trim()) {
+      return setError(fr('Please provide your email address.', 'Veuillez indiquer votre adresse e-mail.'));
+    }
     const user: User = {
-      uid: 'usr_' + Math.random().toString(36).substr(2, 9),
-      name: formData.name,
-      email: formData.email,
+      uid: 'usr_' + Math.random().toString(36).substring(2, 11),
+      name: formData.name.trim(),
+      email: formData.email.trim(),
       country: formData.country,
       currency: getCurrency(formData.country),
-      balance: 0,
-      creditScore: 350,
+      balance: 125000,
+      creditScore: 640,
       isOnboarded: true,
       security: {
         twoFactorEnabled: false,
         biometricsEnabled: true,
         hideBalances: false,
         lastLogin: new Date().toISOString(),
-        pin: "123456"
+        pin: '123456',
       },
       preferences: {
         notifications: true,
         marketing: false,
-        dailyLimit: 1000000
-      }
+        dailyLimit: 1000000,
+      },
     };
     onComplete(user);
   };
 
   if (mode === 'login') {
     return (
-      <div className="fixed inset-0 z-[200] bg-[#020617] flex items-center justify-center p-4">
-        <div className="bg-white w-full max-w-lg rounded-[4rem] p-10 md:p-16 shadow-2xl animate-in zoom-in-95 duration-500">
-          <div className="flex justify-between items-center mb-10">
-             <Logo size="sm" />
-             <button onClick={() => setMode('signup')} className="text-[10px] font-black uppercase text-indigo-600 tracking-widest hover:underline">New Hub?</button>
+      <div className={`fixed inset-0 z-[200] bg-gradient-to-br ${theme.heroGradient} flex items-center justify-center p-4`}>
+        <div className="bg-white w-full max-w-md rounded-3xl p-8 md:p-10 shadow-2xl border border-[#EAE4D8] space-y-6 relative overflow-hidden">
+          <div className="absolute inset-x-0 top-0 h-1.5" style={{ background: theme.topStripeGradient }} />
+          <div className="flex justify-between items-center pt-1">
+            <Logo size="sm" country={formData.country} />
+            <button
+              type="button"
+              onClick={() => setMode('signup')}
+              className={`text-xs font-bold ${theme.primaryText} hover:underline`}
+            >
+              {fr('Create Account', 'Créer un compte')}
+            </button>
           </div>
-          <div className="space-y-8">
-            <div className="space-y-2">
-              <h2 className="text-3xl font-[1000] text-slate-900 tracking-tight leading-none">Access Hub</h2>
-              <p className="text-slate-500 font-medium italic opacity-70">Testers: Use PIN 123456</p>
+
+          <div className="space-y-1">
+            <h2 className="font-display text-3xl font-bold text-slate-900">
+              {fr('Welcome Back', 'Bon Retour')}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {fr('Sign in to your private banking vault (Demo PIN: 123456)', 'Connectez-vous à votre coffre privé (PIN Démo : 123456)')}
+            </p>
+          </div>
+
+          {/* Quick Corridor Switcher on Login */}
+          <div className="grid grid-cols-3 gap-2">
+            {(['Nigeria', 'Ghana', 'Senegal'] as Country[]).map(c => {
+              const ct = CORRIDOR_THEMES[c];
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, country: c }))}
+                  className={`py-2 px-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    formData.country === c ? ct.switcherActive : 'border-[#EAE4D8] bg-[#FAF8F4] text-slate-600'
+                  }`}
+                >
+                  <CorridorFlag country={c} className="w-4 h-3 rounded-[2px]" />
+                  <span>{c === 'Senegal' ? 'Sénégal' : c}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">{fr('Email Address', 'Adresse e-mail')}</label>
+              <input
+                className={`w-full bg-[#FAF8F4] border border-[#E5DFD3] rounded-xl px-4 py-3.5 text-sm font-medium text-slate-800 outline-none ${theme.ringFocus}`}
+                placeholder="nom@domaine.com"
+                value={loginEmail}
+                onChange={e => setLoginEmail(e.target.value)}
+              />
             </div>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Email Terminal</label>
-                <input className="w-full bg-slate-50 border border-slate-100 rounded-3xl px-8 py-5 font-bold text-slate-800" placeholder="name@email.com" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} />
-              </div>
-              <div className="space-y-2">
-                <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Access PIN</label>
-                <input type="password" maxLength={6} className="w-full bg-slate-50 border border-slate-100 rounded-3xl px-8 py-5 font-black text-3xl tracking-[0.5em] text-slate-800" placeholder="••••••" value={loginPin} onChange={e => setLoginPin(e.target.value)} />
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">{fr('6-Digit Vault PIN', 'Code PIN à 6 chiffres')}</label>
+              <input
+                type="password"
+                maxLength={6}
+                className={`w-full bg-[#FAF8F4] border border-[#E5DFD3] rounded-xl px-4 py-3.5 font-mono-num font-bold text-2xl tracking-[0.4em] text-slate-900 outline-none ${theme.ringFocus}`}
+                placeholder="••••••"
+                value={loginPin}
+                onChange={e => setLoginPin(e.target.value)}
+              />
             </div>
-            {error && <p className="text-rose-500 text-xs font-bold text-center">{error}</p>}
-            <div className="space-y-3">
-              <button onClick={() => handleLogin()} disabled={isAuthenticating} className="w-full bg-slate-950 text-white py-6 rounded-[2.2rem] font-black text-xs uppercase tracking-[0.2em] shadow-2xl hover:bg-indigo-600 transition-all active:scale-95">
-                {isAuthenticating ? 'Decrypting...' : 'Authorize Access'}
-              </button>
-              <button onClick={() => handleLogin(true)} className="w-full bg-indigo-50 text-indigo-600 py-4 rounded-[2rem] font-black text-[10px] uppercase tracking-widest hover:bg-indigo-100 transition-all">
-                Quick Test: Use Demo Node
-              </button>
-            </div>
+          </div>
+
+          {error && <p className="text-rose-600 text-xs font-semibold text-center">{error}</p>}
+
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => handleLogin(false)}
+              disabled={isAuthenticating}
+              className={`w-full ${theme.primaryBg} ${theme.primaryHover} text-white py-3.5 rounded-xl font-bold text-sm shadow-md transition-all`}
+            >
+              {isAuthenticating ? fr('Unlocking Vault...', 'Ouverture du coffre...') : fr('Sign In', 'Se connecter')}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLogin(true)}
+              className="w-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 py-3 rounded-xl font-bold text-xs transition-all"
+            >
+              {fr('Instant Preview · Enter Demo Vault', 'Aperçu Instantané · Ouvrir le Coffre Démo')}
+            </button>
           </div>
         </div>
       </div>
@@ -155,112 +228,199 @@ const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-[200] bg-[#0f172a] flex items-center justify-center p-4 md:p-6 overflow-hidden">
-      <div className="bg-white w-full max-w-5xl rounded-[4rem] shadow-2xl relative z-10 overflow-hidden flex flex-col md:flex-row h-full max-h-[800px] md:h-auto transition-all duration-500 border border-white/10">
-        
-        <div className="hidden md:flex w-[35%] bg-[#050510] p-12 flex-col justify-between relative overflow-hidden shrink-0">
-           <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600 rounded-full blur-[100px] opacity-10 -mr-32 -mt-32"></div>
-           <div className="relative z-10">
-              <Logo size="sm" />
-           </div>
-           
-           <div className="relative z-10 space-y-6">
-              <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center text-white font-black text-xl border border-white/5 shadow-2xl">
-                {step}
-              </div>
-              <div className="space-y-3">
-                <h3 className="text-white text-3xl font-[1000] tracking-tight leading-none">Step {step} of 2</h3>
-                <p className="text-slate-500 text-[13px] font-medium leading-relaxed max-w-[200px]">
-                  Regional identity nodes require verification for secure liquidity access.
-                </p>
-              </div>
-           </div>
+    <div className={`fixed inset-0 z-[200] bg-gradient-to-br ${theme.heroGradient} flex items-center justify-center p-4 md:p-6 overflow-y-auto`}>
+      <div className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row border border-white/15 my-auto relative">
+        <div className="absolute inset-x-0 top-0 h-1.5 z-20" style={{ background: theme.topStripeGradient }} />
+
+        {/* Left Flag-Themed Concierge Panel */}
+        <div className={`md:w-[40%] bg-gradient-to-br ${theme.heroGradient} p-8 md:p-10 text-white flex flex-col justify-between gap-8 relative overflow-hidden`}>
+          <div className={`absolute -bottom-16 -right-16 w-56 h-56 rounded-full ${theme.heroGlowPrimary} blur-3xl pointer-events-none`} />
+          <div className="relative z-10 pt-1">
+            <Logo size="sm" light country={formData.country} />
+          </div>
+
+          <div className="relative z-10 space-y-4">
+            <p className={`text-xs font-semibold ${theme.heroLabelText}`}>
+              {fr(`Step ${step} of 2`, `Étape ${step} sur 2`)}
+            </p>
+            <h3 className="font-display text-3xl font-bold leading-tight">
+              {fr(
+                'Pan-African banking with white-glove care.',
+                'La banque privée panafricaine avec accompagnement sur mesure.'
+              )}
+            </h3>
+            <p className={`text-xs ${theme.heroMetaText} leading-relaxed`}>
+              {fr(
+                'Pay bills across Nigeria, Ghana, and Senegal, protect wealth in USD, trade crypto, and reach a real concierge advisor 24/7.',
+                'Payez vos factures au Sénégal, au Nigeria et au Ghana, protégez votre épargne en USD, échangez des cryptos et joignez votre conseiller 24/7.'
+              )}
+            </p>
+          </div>
+
+          <div className={`relative z-10 pt-4 border-t border-white/10 text-xs ${theme.heroMetaText}`}>
+            Lagos · Accra · Dakar · {fr('24/7 Live Desk', 'Bureau Direct 24/7')}
+          </div>
         </div>
 
-        <div className="flex-1 p-8 md:p-24 flex flex-col h-full overflow-hidden bg-white">
-          <div className="flex-1 overflow-y-auto pr-1">
-            {step === 1 && (
-              <div className="space-y-16 animate-in slide-in-from-right-8 duration-500 pb-4">
-                <div className="space-y-5">
-                  <h2 className="text-8xl font-[1000] text-[#0f172a] tracking-tighter leading-none">Plan</h2>
-                  <p className="text-slate-400 font-bold text-xl tracking-tight">Define your identity on the hub.</p>
+        {/* Right Form Panel */}
+        <div className="flex-1 p-8 md:p-12 flex flex-col justify-between gap-8 bg-white">
+          <div>
+            {step === 1 ? (
+              <div className="space-y-6">
+                <div>
+                  <p className={`text-xs font-semibold ${theme.primaryText}`}>
+                    {fr('Personal Profile', 'Profil Personnel')}
+                  </p>
+                  <h2 className="font-display text-3xl md:text-4xl font-bold text-slate-900 mt-1">
+                    {fr("Let's welcome you properly", 'Faisons connaissance')}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    {fr(
+                      'Your name personalizes your vault and regional concierge desk.',
+                      'Votre nom personnalise votre coffre et votre conciergerie régionale.'
+                    )}
+                  </p>
                 </div>
-                
-                <div className="space-y-10">
-                  <div className="space-y-4">
-                    <label className="text-[11px] font-black uppercase tracking-[0.3em] text-slate-400 ml-1">Full Legal Name</label>
-                    <input 
-                      autoFocus
-                      className="w-full bg-[#f8fafc] border-none rounded-[2.5rem] px-12 py-8 font-black text-slate-700 text-2xl focus:ring-8 focus:ring-slate-50 outline-none transition-all shadow-sm placeholder-slate-300"
-                      placeholder="e.g. Chinua Azikiwe"
-                      value={formData.name}
-                      onChange={e => setFormData({...formData, name: e.target.value})}
-                    />
-                  </div>
-                  
-                  <div className="pt-2 border-t border-slate-50 flex items-center justify-between">
-                    <button onClick={() => setMode('login')} className="text-xs font-black uppercase text-indigo-600 tracking-widest hover:underline">Already have a Node?</button>
-                    <button onClick={() => handleLogin(true)} className="text-[10px] font-black uppercase text-emerald-600 tracking-widest hover:underline">Tester's Fast Access</button>
-                  </div>
+
+                {/* Regional Corridor Preview Selector */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(['Nigeria', 'Ghana', 'Senegal'] as Country[]).map(c => {
+                    const ct = CORRIDOR_THEMES[c];
+                    const selected = formData.country === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, country: c })}
+                        className={`py-3 px-2.5 rounded-2xl border-2 font-bold text-xs transition-all flex items-center justify-center gap-2 relative overflow-hidden ${
+                          selected
+                            ? `${ct.switcherActive} border-transparent`
+                            : 'border-[#EAE4D8] bg-[#FAF8F4] text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        <CorridorFlag country={c} className="w-5 h-3.5 rounded-[3px]" />
+                        <span>{c === 'Senegal' ? 'Sénégal' : c}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {fr('Full Legal Name', 'Nom Légal Complet')}
+                  </label>
+                  <input
+                    autoFocus
+                    className={`w-full bg-[#FAF8F4] border border-[#E5DFD3] ${theme.ringFocus} focus:bg-white rounded-2xl px-5 py-4 font-semibold text-slate-900 text-lg outline-none transition-all`}
+                    placeholder={fr('e.g. Chinua Azikiwe', 'ex. Aminata Diallo')}
+                    value={formData.name}
+                    onChange={e => setFormData({ ...formData, name: e.target.value })}
+                    onKeyDown={e => e.key === 'Enter' && nextStep()}
+                  />
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setMode('login')}
+                    className={`font-bold ${theme.primaryText} hover:underline`}
+                  >
+                    {fr('Already have an account? Sign in', 'Déjà un compte ? Se connecter')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleLogin(true)}
+                    className="font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 px-3.5 py-2 rounded-xl border border-amber-200 transition-colors"
+                  >
+                    {fr('Quick Demo Access →', 'Accès Démo Rapide →')}
+                  </button>
                 </div>
               </div>
-            )}
-
-            {step === 2 && (
-              <div className="space-y-12 animate-in slide-in-from-right-8 duration-500 pb-4">
-                <div className="space-y-4">
-                  <h2 className="text-6xl font-[1000] text-[#0f172a] tracking-tighter leading-none">Region</h2>
-                  <p className="text-slate-400 font-bold text-xl tracking-tight">Localizing your financial grid.</p>
+            ) : (
+              <div className="space-y-6">
+                <div>
+                  <p className={`text-xs font-semibold ${theme.primaryText}`}>
+                    {fr('Regional Corridor', 'Corridor Régional')}
+                  </p>
+                  <h2 className="font-display text-3xl font-bold text-slate-900 mt-1">
+                    {fr('Choose your primary hub', 'Choisissez votre hub principal')}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    {fr(
+                      'You can switch between Nigeria, Ghana, and Senegal anytime.',
+                      'Vous pouvez basculer entre le Nigeria, le Ghana et le Sénégal à tout moment.'
+                    )}
+                  </p>
                 </div>
-                
-                <div className="space-y-10">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    {(['Nigeria', 'Ghana', 'Senegal'] as Country[]).map(c => (
-                      <button 
-                        key={c} 
-                        onClick={() => setFormData({...formData, country: c})} 
-                        className={`py-6 rounded-[2.5rem] border-2 font-black text-xs transition-all flex flex-col items-center gap-3 ${formData.country === c ? 'border-indigo-600 bg-indigo-50 text-indigo-600 shadow-xl' : 'border-slate-50 bg-slate-50 text-slate-400 hover:border-slate-200'}`}
+
+                <div className="grid grid-cols-3 gap-3">
+                  {(['Nigeria', 'Ghana', 'Senegal'] as Country[]).map(c => {
+                    const ct = CORRIDOR_THEMES[c];
+                    const selected = formData.country === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, country: c })}
+                        className={`py-4 px-3 rounded-2xl border-2 font-bold text-xs transition-all flex flex-col items-center gap-2.5 relative overflow-hidden ${
+                          selected
+                            ? `${ct.switcherActive} border-transparent`
+                            : 'border-[#EAE4D8] bg-[#FAF8F4] text-slate-600 hover:border-slate-300'
+                        }`}
                       >
-                        <span className="text-4xl">{c === 'Nigeria' ? '🇳🇬' : c === 'Ghana' ? '🇬🇭' : '🇸🇳'}</span>
-                        <span className="uppercase tracking-widest">{c}</span>
+                        <span
+                          className="absolute inset-x-0 top-0 h-1"
+                          style={{ background: ct.topStripeGradient }}
+                        />
+                        <CorridorFlag country={c} className="w-10 h-7 rounded-md shadow-sm ring-1 ring-black/15" />
+                        <span>{c === 'Senegal' ? 'Sénégal' : c}</span>
+                        <span className={`text-[10px] font-mono-num ${selected ? ct.switcherSubtext : 'text-slate-400'}`}>
+                          {ct.currency}
+                        </span>
                       </button>
-                    ))}
-                  </div>
-                  
-                  <div className="space-y-4">
-                    <label className="text-[11px] font-black uppercase tracking-[0.3em] text-slate-400 ml-1">Email Node</label>
-                    <input 
-                      type="email" 
-                      className="w-full bg-[#f8fafc] border-none rounded-[2.5rem] px-10 py-7 font-bold text-slate-800 text-xl focus:ring-8 focus:ring-slate-50 outline-none shadow-sm" 
-                      placeholder="name@terminal.pro" 
-                      value={formData.email} 
-                      onChange={e => setFormData({...formData, email: e.target.value})} 
-                    />
-                  </div>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {fr('Email Address', 'Adresse e-mail')}
+                  </label>
+                  <input
+                    type="email"
+                    className={`w-full bg-[#FAF8F4] border border-[#E5DFD3] ${theme.ringFocus} focus:bg-white rounded-2xl px-5 py-4 font-medium text-slate-900 outline-none transition-all`}
+                    placeholder={fr('you@domain.com', 'vous@domaine.com')}
+                    value={formData.email}
+                    onChange={e => setFormData({ ...formData, email: e.target.value })}
+                    onKeyDown={e => e.key === 'Enter' && handleFinish()}
+                  />
                 </div>
               </div>
             )}
           </div>
 
-          <div className="flex flex-col gap-6 mt-12 pt-10 border-t border-slate-50 shrink-0">
-             {error && <p className="text-rose-500 text-xs font-black uppercase tracking-widest text-center animate-pulse">{error}</p>}
-             <div className="flex items-center justify-between">
-                <button 
-                  onClick={() => setStep(1)} 
-                  disabled={step === 1} 
-                  className="px-10 py-5 rounded-[2rem] font-black text-slate-300 hover:text-slate-900 transition-all uppercase tracking-[0.3em] text-[10px] disabled:opacity-0"
-                >
-                  Back
-                </button>
-
-                <button 
-                  onClick={step === 2 ? handleFinish : nextStep} 
-                  className="bg-[#0f172a] text-white px-16 py-6 rounded-full font-black shadow-[0_20px_50px_rgba(15,23,42,0.3)] hover:bg-indigo-600 transition-all flex items-center justify-center gap-8 active:scale-95 group"
-                >
-                  <span className="uppercase tracking-[0.4em] text-[11px]">Continue</span>
-                  <svg className="group-hover:translate-x-2 transition-transform" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-                </button>
-             </div>
+          <div className="space-y-3 pt-4 border-t border-[#F0ECE2]">
+            {error && <p className="text-rose-600 text-xs font-semibold text-center">{error}</p>}
+            <div className="flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setStep(1);
+                }}
+                disabled={step === 1}
+                className="px-4 py-3 rounded-xl font-semibold text-xs text-slate-500 hover:text-slate-900 disabled:opacity-0"
+              >
+                ← {fr('Back', 'Retour')}
+              </button>
+              <button
+                type="button"
+                onClick={step === 2 ? handleFinish : nextStep}
+                className={`${theme.primaryBg} ${theme.primaryHover} text-white px-8 py-3.5 rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.98]`}
+              >
+                {step === 2 ? fr('Open My Vault', 'Ouvrir Mon Coffre') : fr('Continue →', 'Continuer →')}
+              </button>
+            </div>
           </div>
         </div>
       </div>

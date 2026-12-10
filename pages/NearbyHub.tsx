@@ -1,188 +1,268 @@
-
 import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { findNearbyBanksOrAgents } from '../geminiService';
+import { ConciergeContext } from '../components/ConciergeDesk';
+import { getCorridorTheme, isFrench } from '../corridorTheme';
 
-const NearbyHub: React.FC<{ user: User }> = ({ user }) => {
-  const [location, setLocation] = useState<{ lat: number, lng: number } | null>(null);
-  const [query, setQuery] = useState(`All major commercial banks in ${user.country}`);
-  const [results, setResults] = useState<{ text: string, grounding: any } | null>(null);
+interface NearbyHubProps {
+  user: User;
+  onOpenConcierge?: (ctx?: ConciergeContext) => void;
+}
+
+const NearbyHub: React.FC<NearbyHubProps> = ({ user, onOpenConcierge }) => {
+  const theme = getCorridorTheme(user.country);
+  const fr = isFrench(user.country);
+  const countryLabel = fr ? theme.corridorName.fr : theme.corridorName.en;
+
+  const defaultQuery = fr
+    ? 'Principales banques commerciales et agents cash au Sénégal'
+    : `Major commercial banks & cash agents in ${user.country}`;
+
+  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [query, setQuery] = useState(defaultQuery);
+  const [results, setResults] = useState<{ text: string; grounding: any } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if ("geolocation" in navigator) {
+    setQuery(
+      user.country === 'Senegal'
+        ? 'Principales banques commerciales et agents cash au Sénégal'
+        : `Major commercial banks & cash agents in ${user.country}`
+    );
+    setResults(null);
+
+    const fallbacks = {
+      Nigeria: { lat: 6.5244, lng: 3.3792 },
+      Ghana: { lat: 5.6037, lng: -0.187 },
+      Senegal: { lat: 14.7167, lng: -17.4677 },
+    };
+    if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        (err) => {
-          const fallbacks = {
-            'Nigeria': { lat: 9.0765, lng: 7.3986 },
-            'Ghana': { lat: 5.6037, lng: -0.1870 },
-            'Senegal': { lat: 14.7167, lng: -17.4677 }
-          };
+        pos => setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => {
           setLocation(fallbacks[user.country]);
-          setError("Location access limited. Using capital city fallback nodes.");
+          setNotice(
+            user.country === 'Senegal'
+              ? 'Coordonnées de la capitale (Dakar) utilisées par défaut.'
+              : `Using ${user.country} capital city coordinates.`
+          );
         }
       );
+    } else {
+      setLocation(fallbacks[user.country]);
     }
   }, [user.country]);
 
   const handleSearch = async (specificQuery?: string) => {
     const searchQuery = specificQuery || query;
-    if (!location) return setError("Acquiring regional GPS coordinates...");
+    if (specificQuery) setQuery(specificQuery);
+    if (!location) {
+      setNotice(fr ? 'Acquisition de votre position régionale...' : 'Acquiring regional location...');
+      return;
+    }
     setLoading(true);
-    setError(null);
+    setNotice(null);
     try {
-      const res = await findNearbyBanksOrAgents(location, searchQuery);
+      const prompt = fr ? `${searchQuery}. Réponds uniquement en français.` : searchQuery;
+      const res = await findNearbyBanksOrAgents(location, prompt);
       setResults(res);
-    } catch (e) {
-      setError("Failed to fetch nearby network services.");
+    } catch {
+      setNotice(
+        fr
+          ? 'Impossible de joindre la recherche cartographique pour le moment. Veuillez réessayer.'
+          : 'Unable to reach maps lookup right now. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const quickFilters = fr
+    ? [
+        'Banques commerciales au Sénégal',
+        'Distributeurs automatiques (GAB) 24/7 à Dakar',
+        'Agents Wave & Orange Money au Sénégal',
+        'Bureaux de change agréés au Sénégal',
+      ]
+    : [
+        `Commercial banks in ${user.country}`,
+        `24/7 ATM cash points in ${user.country}`,
+        `Mobile money agents in ${user.country}`,
+        `Foreign exchange bureaus in ${user.country}`,
+      ];
+
   return (
-    <div className="max-w-[1600px] mx-auto space-y-10 animate-in fade-in duration-500 pb-24 px-4 md:px-8">
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+    <div className="space-y-8 pb-12">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-[900] text-slate-900 tracking-tight leading-none">Infrastructure Locator</h1>
-          <p className="text-slate-500 font-bold uppercase tracking-[0.3em] text-[10px] mt-3">Verified Financial Grid Powered by Google Maps</p>
+          <p className={`text-xs font-semibold ${theme.primaryText}`}>
+            {fr ? 'Localisateur d’Agences & Points Cash Vérifiés' : 'Verified Branch & Cash Agent Locator'} · {countryLabel}
+          </p>
+          <h1 className="font-display text-3xl md:text-4xl font-bold text-slate-900 mt-1">
+            {fr ? 'Hub Financier à Proximité' : 'Nearby Financial Hub'}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {fr
+              ? 'Trouvez des agences bancaires fiables, GAB et partenaires dépôt / retrait près de chez vous.'
+              : 'Find trusted bank branches, ATMs, and verified cash-in / cash-out partners near you.'}
+          </p>
         </div>
-        {error && (
-          <div className="bg-amber-50 border border-amber-100 px-6 py-2 rounded-2xl flex items-center gap-3">
-             <div className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse"></div>
-             <span className="text-[10px] font-black text-amber-700 uppercase tracking-widest">{error}</span>
-          </div>
+        {onOpenConcierge && (
+          <button
+            onClick={() =>
+              onOpenConcierge({
+                topic: fr ? 'Assistance Agences & Points Cash' : 'Cash Agent & Branch Assistance',
+              })
+            }
+            className={`self-start md:self-auto px-4 py-2.5 ${theme.softBg} ${theme.softHover} ${theme.primaryText} border ${theme.softBorder} rounded-xl font-bold text-xs transition-all`}
+          >
+            {fr ? 'Besoin d’aide pour un retrait ?' : 'Need Cash-Out Help?'}
+          </button>
         )}
       </header>
 
-      <div className="bg-white p-6 md:p-12 rounded-[3.5rem] border border-slate-100 shadow-2xl space-y-10">
-        <div className="flex flex-col lg:flex-row gap-6">
-          <div className="flex-1 relative group">
-            <svg className="absolute left-6 top-1/2 -translate-y-1/2 text-slate-400 group-hover:text-purple-600 transition-colors" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input 
-              type="text" 
-              placeholder="Search specific branches, ATMs, or PayFlow agents..." 
-              className="w-full bg-slate-50 border-2 border-slate-50 rounded-[2rem] pl-16 pr-6 py-6 font-black text-slate-700 focus:ring-8 focus:ring-purple-500/5 focus:border-purple-600 focus:bg-white outline-none transition-all placeholder-slate-300"
+      <div className="relative overflow-hidden bg-white p-6 md:p-8 rounded-3xl border border-[#EAE4D8] shadow-sm space-y-6">
+        <div className="absolute top-0 left-0 right-0 h-1" style={{ background: theme.topStripeGradient }} />
+        <div className="flex flex-col lg:flex-row gap-3">
+          <div className="flex-1 relative">
+            <svg
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="text"
+              placeholder={
+                fr
+                  ? 'Rechercher agences, GAB ou agents partenaires Zynctra...'
+                  : 'Search branches, ATMs, or Zynctra partner agents...'
+              }
+              className={`w-full bg-[#FAF8F4] border border-[#E5DFD3] rounded-2xl pl-12 pr-4 py-4 text-sm font-semibold text-slate-800 ${theme.ringFocus} focus:bg-white outline-none transition-all`}
               value={query}
               onChange={e => setQuery(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleSearch()}
             />
           </div>
-          <button 
+          <button
             onClick={() => handleSearch()}
             disabled={loading}
-            className="bg-slate-900 text-white px-12 py-6 rounded-[2rem] font-[900] shadow-2xl hover:bg-purple-600 hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-4 uppercase tracking-[0.2em] text-xs"
+            className={`${theme.primaryBg} ${theme.primaryHover} text-white px-8 py-4 rounded-2xl font-bold text-xs shadow-md transition-all disabled:opacity-50`}
           >
-            {loading ? (
-              <>
-                <svg className="animate-spin h-5 w-5 text-white" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                Syncing Maps...
-              </>
-            ) : (
-              <>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                Initialize Search
-              </>
-            )}
+            {loading
+              ? fr
+                ? 'Recherche en cours...'
+                : 'Searching Maps...'
+              : fr
+              ? 'Rechercher à Proximité'
+              : 'Search Nearby'}
           </button>
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-12 items-start">
-          <div className="xl:col-span-5 space-y-8">
-            <div className="flex items-center justify-between px-2">
-               <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-[0.4em]">AI Synthesis</h3>
-               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-            </div>
+        <div className="flex flex-wrap gap-2">
+          {quickFilters.map(qf => (
+            <button
+              key={qf}
+              onClick={() => handleSearch(qf)}
+              className={`px-3.5 py-2 rounded-xl bg-[#FAF8F4] ${theme.softHover} border border-[#EAE4D8] text-xs font-semibold text-slate-700 transition-all`}
+            >
+              {qf}
+            </button>
+          ))}
+        </div>
+
+        {notice && (
+          <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-4 py-2.5 rounded-xl">
+            {notice}
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start pt-2">
+          <div className="xl:col-span-5 space-y-3">
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              {fr ? 'Résumé de la Zone' : 'Area Summary'}
+            </h3>
             {results ? (
-              <div className="bg-slate-950 p-10 rounded-[3rem] text-slate-300 font-medium leading-relaxed relative overflow-hidden group">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-purple-600 rounded-full blur-[100px] opacity-10 group-hover:opacity-20 transition-opacity"></div>
-                <div className="relative z-10 text-lg whitespace-pre-wrap selection:bg-purple-500/30">
-                  {results.text}
-                </div>
-                <div className="mt-10 pt-6 border-t border-white/5 flex gap-4">
-                   <button onClick={() => setResults(null)} className="text-[10px] font-black uppercase text-slate-500 hover:text-white transition-colors">Terminate Context</button>
-                </div>
+              <div className={`relative overflow-hidden bg-gradient-to-br ${theme.heroGradient} p-6 rounded-2xl text-white text-sm leading-relaxed space-y-4`}>
+                <div className="absolute top-0 left-0 right-0 h-1" style={{ background: theme.topStripeGradient }} />
+                <div className="whitespace-pre-wrap">{results.text}</div>
+                <button
+                  onClick={() => setResults(null)}
+                  className={`text-xs font-semibold ${theme.heroLabelText} hover:underline`}
+                >
+                  {fr ? 'Effacer le résumé' : 'Clear Summary'}
+                </button>
               </div>
             ) : (
-              <div className="h-80 border-4 border-dashed border-slate-50 rounded-[3.5rem] flex flex-col items-center justify-center text-center p-12 group hover:border-purple-100 transition-all duration-500">
-                 <div className="w-20 h-20 bg-slate-50 rounded-[2rem] flex items-center justify-center text-slate-200 mb-6 group-hover:scale-110 group-hover:text-purple-200 transition-all duration-500">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="12" r="3"/></svg>
-                 </div>
-                 <p className="font-black text-slate-300 uppercase tracking-widest">Network Analysis Pending</p>
+              <div className="py-12 px-6 rounded-2xl bg-[#FAF8F4] border border-dashed border-[#E2DACB] text-center space-y-2">
+                <p className="font-semibold text-sm text-slate-700">
+                  {fr ? 'Aucune recherche lancée' : 'No search run yet'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {fr
+                    ? 'Choisissez un filtre rapide ci-dessus ou recherchez un quartier.'
+                    : 'Pick a quick filter above or search any neighborhood.'}
+                </p>
               </div>
             )}
           </div>
 
-          <div className="xl:col-span-7 space-y-8">
-            <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-[0.4em] px-2">Verified Grid Entry Points</h3>
-            <div className="space-y-4 max-h-[800px] overflow-y-auto pr-2 custom-scrollbar">
-              {results?.grounding ? (
-                results.grounding.map((chunk: any, i: number) => {
-                  if (chunk.maps) {
-                    return (
-                      <div 
-                        key={i} 
-                        className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-xl hover:border-purple-600 hover:shadow-2xl hover:shadow-purple-500/10 transition-all group relative overflow-hidden animate-in slide-in-from-right-4"
-                        style={{ transitionDelay: `${i * 100}ms` }}
+          <div className="xl:col-span-7 space-y-3">
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              {fr ? 'Emplacements Vérifiés' : 'Verified Locations'}
+            </h3>
+            {results?.grounding?.length > 0 ? (
+              <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1 luxury-scrollbar">
+                {results.grounding.map(
+                  (chunk: any, i: number) =>
+                    chunk.maps && (
+                      <div
+                        key={i}
+                        className="bg-[#FAF8F4] p-5 rounded-2xl border border-[#EAE4D8] hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                       >
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-                          <div className="flex items-start gap-6">
-                            <div className="w-16 h-16 bg-slate-900 text-white rounded-[1.5rem] flex items-center justify-center group-hover:bg-purple-600 group-hover:scale-110 transition-all duration-500 shrink-0 shadow-2xl">
-                               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 10V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/></svg>
-                            </div>
-                            <div className="space-y-2">
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-[900] text-slate-900 text-2xl tracking-tighter leading-tight group-hover:text-purple-600 transition-colors">
-                                  {chunk.maps.title || 'Regional Settlement Node'}
-                                </h4>
-                                <div className="w-4 h-4 bg-emerald-500 text-white rounded-full flex items-center justify-center shrink-0 shadow-lg" title="Verified Partner">
-                                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><path d="M20 6 9 17l-5-5"/></svg>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 text-slate-400">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/></svg>
-                                <p className="text-sm font-bold truncate max-w-[280px]">Verified Branch Service Point</p>
-                              </div>
-                              <p className="text-[9px] font-black text-emerald-600 uppercase tracking-[0.2em] bg-emerald-50 px-3 py-1 rounded-lg w-fit">Open Node: Settlements Ready</p>
-                            </div>
-                          </div>
-                          
-                          <a 
-                            href={chunk.maps.uri} 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="bg-slate-900 text-white px-8 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-purple-600 transition-all flex items-center justify-center gap-3 shadow-xl active:scale-95 group/btn"
-                          >
-                            Get Directions
-                            <svg className="group-hover/btn:translate-x-1 group-hover/btn:-translate-y-1 transition-transform" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                          </a>
+                        <div className="space-y-1">
+                          <h4 className="font-bold text-slate-900 text-base">
+                            {chunk.maps.title ||
+                              (fr ? 'Point de Service Financier Vérifié' : 'Verified Financial Service Point')}
+                          </h4>
+                          <p className={`text-xs ${theme.primaryText} font-medium`}>
+                            {fr ? 'Partenaire Régional Vérifié' : 'Verified Regional Partner'}
+                          </p>
                         </div>
-                        {/* Decorative watermark icon */}
-                        <div className="absolute -right-6 -bottom-6 opacity-[0.03] group-hover:opacity-[0.08] transition-all duration-700 rotate-12">
-                           <svg width="180" height="180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                        </div>
+                        <a
+                          href={chunk.maps.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`px-5 py-2.5 ${theme.primaryBg} ${theme.primaryHover} text-white rounded-xl font-bold text-xs text-center transition-all shrink-0`}
+                        >
+                          {fr ? 'Itinéraire' : 'Open Directions'}
+                        </a>
                       </div>
-                    );
-                  }
-                  return null;
-                })
-              ) : (
-                <div className="py-20 text-center space-y-4 opacity-30 grayscale">
-                   <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-                   <p className="font-black text-xs uppercase tracking-[0.3em]">Ledger Display Restricted</p>
-                </div>
-              )}
-            </div>
+                    )
+                )}
+              </div>
+            ) : (
+              <div className="py-12 px-6 rounded-2xl bg-[#FAF8F4] border border-dashed border-[#E2DACB] text-center space-y-2">
+                <p className="font-semibold text-sm text-slate-700">
+                  {fr ? 'Les points vérifiés apparaîtront ici' : 'Verified pins will appear here'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {fr
+                    ? 'Appuyez sur Rechercher à Proximité pour découvrir les banques et agents ouverts.'
+                    : 'Tap Search Nearby to discover open banks and agents.'}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>
-
-      <style>{`
-        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
-      `}</style>
     </div>
   );
 };

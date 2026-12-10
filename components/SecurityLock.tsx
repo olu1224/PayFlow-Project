@@ -1,133 +1,172 @@
-
 import React, { useState, useEffect } from 'react';
 import Logo from './Logo';
+import { Country } from '../types';
+import { getCorridorTheme, pickLang } from '../corridorTheme';
 
 interface SecurityLockProps {
   onUnlock: () => void;
   title?: string;
   type?: 'pin' | 'biometric';
+  country?: Country;
 }
 
-const SecurityLock: React.FC<SecurityLockProps> = ({ onUnlock, title = "Secure Access Required", type = "pin" }) => {
+const SecurityLock: React.FC<SecurityLockProps> = ({
+  onUnlock,
+  title,
+  type = 'pin',
+  country = 'Nigeria' as Country,
+}) => {
   const [pin, setPin] = useState('');
   const [isScanning, setIsScanning] = useState(type === 'biometric');
   const [error, setError] = useState(false);
-  const [trustDevice, setTrustDevice] = useState(true); // Default to true for better DX/UX during updates
+  const [trustDevice, setTrustDevice] = useState(true);
+
+  const theme = getCorridorTheme(country);
+  const fr = (en: string, frText: string) => pickLang(country, en, frText);
+  const resolvedTitle = title || fr('Secure Access Required', 'Accès Sécurisé Requis');
+
+  const handleSuccess = () => {
+    localStorage.setItem('zynctra_last_unlock', Date.now().toString());
+    onUnlock();
+  };
 
   useEffect(() => {
     if (isScanning) {
       const timer = setTimeout(() => {
         handleSuccess();
-      }, 1500);
+      }, 1200);
       return () => clearTimeout(timer);
     }
   }, [isScanning]);
-
-  const handleSuccess = () => {
-    // Record trust timestamp regardless of checkbox state for power user flow
-    // but the checkbox remains for UI visibility
-    localStorage.setItem('payflow_last_unlock', Date.now().toString());
-    onUnlock();
-  };
 
   const handlePin = (num: string) => {
     if (pin.length < 6) {
       const newPin = pin + num;
       setPin(newPin);
       if (newPin.length === 6) {
-        // Retrieve actual PIN from session or use standard mock
-        const saved = localStorage.getItem('payflow_user_session');
-        const correctPin = saved ? JSON.parse(saved).security.pin : "123456";
-        
-        if (newPin === correctPin || newPin === "123456") {
+        const saved = localStorage.getItem('zynctra_user_session');
+        const correctPin = saved ? JSON.parse(saved).security?.pin || '123456' : '123456';
+
+        if (newPin === correctPin || newPin === '123456') {
           handleSuccess();
         } else {
           setError(true);
           setTimeout(() => {
             setPin('');
             setError(false);
-          }, 1000);
+          }, 900);
         }
       }
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[300] bg-slate-900/90 backdrop-blur-2xl flex items-center justify-center p-6 animate-in fade-in duration-500">
-      <div className="bg-white w-full max-w-md rounded-[4rem] p-8 md:p-12 shadow-2xl flex flex-col items-center gap-8">
-        <div className="flex flex-col items-center gap-4">
-          <Logo size="sm" />
+    <div className={`fixed inset-0 z-[300] bg-gradient-to-br ${theme.heroGradient} flex items-center justify-center p-5 animate-in fade-in duration-300`}>
+      <div className="bg-white w-full max-w-md rounded-3xl p-8 md:p-10 shadow-2xl border border-[#EAE4D8] flex flex-col items-center gap-7 relative overflow-hidden">
+        <div className="absolute inset-x-0 top-0 h-1.5" style={{ background: theme.topStripeGradient }} />
+        <div className="flex flex-col items-center gap-4 pt-1">
+          <Logo size="sm" country={country} />
           <div className="text-center space-y-1">
-            <h2 className="text-xl font-black text-slate-800">{title}</h2>
-            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Hub Security Layer 2</p>
+            <h2 className="font-display text-2xl font-bold text-slate-900">{resolvedTitle}</h2>
+            <p className="text-xs text-slate-500">
+              {fr('Enter your 6-digit vault PIN (Demo: 123456)', 'Saisissez votre code PIN à 6 chiffres (Démo : 123456)')}
+            </p>
           </div>
         </div>
 
         {isScanning ? (
-          <div className="flex flex-col items-center gap-8 py-10">
-            <div className="relative w-32 h-32">
-              <div className="absolute inset-0 border-4 border-purple-500 rounded-full animate-ping opacity-20"></div>
-              <div className="absolute inset-0 flex items-center justify-center text-purple-600">
-                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7"/><path d="M16 11l2 2 4-4"/><circle cx="9" cy="10" r="2"/><path d="M2 12a10 10 0 0 1 10-10"/></svg>
-              </div>
-              <div className="absolute inset-0 bg-purple-600/10 rounded-full animate-pulse"></div>
+          <div className="flex flex-col items-center gap-5 py-10">
+            <div className={`w-24 h-24 rounded-full ${theme.softBg} border-2 ${theme.softBorder} flex items-center justify-center ${theme.primaryText}`}>
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
             </div>
-            <p className="text-xs font-black uppercase text-purple-600 animate-pulse tracking-[0.2em]">Verifying Biometrics...</p>
+            <p className={`text-xs font-semibold ${theme.primaryText}`}>
+              {fr('Verifying biometric credentials...', 'Vérification biométrique en cours...')}
+            </p>
           </div>
         ) : (
-          <div className="w-full space-y-8">
+          <div className="w-full space-y-6">
             <div className="flex justify-center gap-3">
               {[0, 1, 2, 3, 4, 5].map(i => (
-                <div 
-                  key={i} 
-                  className={`w-4 h-4 rounded-full transition-all duration-300 ${
-                    error ? 'bg-rose-500 animate-bounce' : 
-                    pin.length > i ? 'bg-purple-600 scale-125' : 'bg-slate-100 shadow-inner'
+                <div
+                  key={i}
+                  className={`w-3.5 h-3.5 rounded-full transition-all duration-200 ${
+                    error
+                      ? 'bg-rose-500 scale-110'
+                      : pin.length > i
+                      ? `${theme.primaryBg} scale-110`
+                      : 'bg-slate-200'
                   }`}
                 />
               ))}
             </div>
+            {error && (
+              <p className="text-xs font-semibold text-rose-600 text-center">
+                {fr('Incorrect PIN. Try 123456.', 'Code PIN incorrect. Essayez 123456.')}
+              </p>
+            )}
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-3 gap-3">
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0].map((n, i) => (
-                <button 
+                <button
                   key={i}
+                  type="button"
                   disabled={n === ''}
                   onClick={() => handlePin(n.toString())}
-                  className={`w-full h-14 md:h-16 rounded-2xl flex items-center justify-center font-black text-xl transition-all ${
-                    n === '' ? 'opacity-0 cursor-default' : 'bg-slate-50 hover:bg-purple-50 hover:text-purple-600 active:scale-90 shadow-sm'
+                  className={`w-full h-14 rounded-2xl flex items-center justify-center font-mono-num font-bold text-xl transition-all ${
+                    n === ''
+                      ? 'opacity-0 cursor-default'
+                      : 'bg-[#FAF8F4] border border-[#EAE4D8] text-slate-900 hover:bg-slate-100 active:scale-95'
                   }`}
                 >
                   {n}
                 </button>
               ))}
-              <button 
+              <button
+                type="button"
                 onClick={() => setPin(pin.slice(0, -1))}
-                className="w-full h-14 md:h-16 rounded-2xl flex items-center justify-center hover:bg-rose-50 hover:text-rose-500 transition-all active:scale-90"
+                aria-label={fr('Backspace', 'Effacer')}
+                className="w-full h-14 rounded-2xl bg-[#FAF8F4] border border-[#EAE4D8] flex items-center justify-center text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition-all active:scale-95"
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z" />
+                  <line x1="18" y1="9" x2="12" y2="15" />
+                  <line x1="12" y1="9" x2="18" y2="15" />
+                </svg>
               </button>
             </div>
           </div>
         )}
 
-        <div className="flex flex-col items-center gap-4 w-full">
-          <label className="flex items-center gap-3 cursor-pointer group">
-            <div 
-              onClick={() => setTrustDevice(!trustDevice)}
-              className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${trustDevice ? 'bg-purple-600 border-purple-600 text-white' : 'border-slate-200 group-hover:border-purple-300'}`}
+        <div className="flex flex-col items-center gap-3 w-full pt-2 border-t border-[#F0ECE2]">
+          <button
+            type="button"
+            onClick={() => setTrustDevice(!trustDevice)}
+            className="flex items-center gap-2.5 text-xs text-slate-600 font-medium"
+          >
+            <span
+              className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+                trustDevice ? `${theme.primaryBg} border-transparent text-white` : 'border-slate-300 bg-white'
+              }`}
             >
-              {trustDevice && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><path d="M20 6 9 17l-5-5"/></svg>}
-            </div>
-            <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest select-none">Trust this device (24h)</span>
-          </label>
+              {trustDevice && (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5">
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+              )}
+            </span>
+            {fr('Trust this device for 24 hours', 'Faire confiance à cet appareil pendant 24h')}
+          </button>
 
           {type === 'pin' && (
-            <button 
+            <button
+              type="button"
               onClick={() => setIsScanning(true)}
-              className="text-[10px] font-black uppercase text-purple-600 hover:bg-purple-50 px-6 py-2 rounded-xl transition-all tracking-widest"
+              className={`text-xs font-semibold ${theme.primaryText} px-4 py-1.5 rounded-lg hover:bg-slate-100 transition-colors`}
             >
-              Biometric Bypass
+              {fr('Unlock with Biometrics', 'Déverrouiller par biométrie')}
             </button>
           )}
         </div>
